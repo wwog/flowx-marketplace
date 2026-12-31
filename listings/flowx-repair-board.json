@@ -1,1 +1,1 @@
-{"name":"flowx-repair-board","title":"修复看板","version":"2.1.0","description":"按项目调度 TAPD 源码修复、按需读取 Figma、逐单审阅、接管 Agent 任务、关联人工结果和复盘，按版本集中验收提测。","dir":"flowx-repair-board","image":"flowx-repair-board/icon.svg","types":["Apps 连接","功能增强"],"maintainers":[128805886],"owner":"manson12138"}
+{"name":"flowx-repair-board","title":"修复看板","version":"2.1.1","description":"按项目调度 TAPD 源码修复、按需读取 Figma、逐单审阅、接管 Agent 任务、关联人工结果和复盘，按版本集中验收提测。","dir":"flowx-repair-board","image":"flowx-repair-board/icon.svg","types":["Apps 连接","功能增强"],"maintainers":[128805886],"owner":"manson12138"}
