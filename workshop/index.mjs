@@ -2116,11 +2116,21 @@ function createLibrary(storage, getBlobs) {
       storage.set("project/" + project.id, project);
       return project;
     },
-    library(project, archived = false) {
+    library(project, archived = false, tree = false) {
       const all2 = projects();
       project ||= all2[0]?.id;
       if (project) requireProject(project);
-      const documents2 = project ? list3(project).filter((d) => !!d.archived === archived).map((doc) => {
+      const groups2 = /* @__PURE__ */ new Map();
+      if (tree) {
+        for (const [, value] of storage.entries("requirement/")) {
+          const doc = value;
+          if (!!doc.archived !== archived) continue;
+          const rows = groups2.get(doc.project) ?? [];
+          rows.push(doc);
+          groups2.set(doc.project, rows);
+        }
+      } else if (project) groups2.set(project, list3(project).filter((d) => !!d.archived === archived));
+      const summaries = (id2) => (groups2.get(id2) ?? []).map((doc) => {
         const latest2 = doc.revisions.at(-1);
         return {
           ...doc.archived ? { archived: doc.archived } : {},
@@ -2131,8 +2141,13 @@ function createLibrary(storage, getBlobs) {
           status: state(latest2),
           edit: latest2.edit
         };
-      }).sort((a, b) => b.created.localeCompare(a.created)) : [];
-      return { project: project || "", projects: all2, documents: documents2 };
+      }).sort((a, b) => b.created.localeCompare(a.created));
+      return {
+        project: project || "",
+        projects: all2,
+        documents: summaries(project || ""),
+        ...tree ? { otherDocuments: Object.fromEntries(all2.filter((p) => p.id !== project).map((p) => [p.id, summaries(p.id)])) } : {}
+      };
     },
     document(ref) {
       const { doc, item } = lookup(ref);
@@ -3078,6 +3093,32 @@ async function executionProject(projects, project, manual) {
 
 // manual.mjs
 import { randomUUID as randomUUID3 } from "node:crypto";
+
+// docmost-page.mjs
+function pageLocation(raw, base2) {
+  let u;
+  try {
+    u = new URL(raw, base2);
+  } catch {
+    return;
+  }
+  if (u.protocol !== "https:" || u.username || u.password) return;
+  return u;
+}
+function pageKey(url2, origin2) {
+  if (url2?.origin !== origin2) return;
+  const path2 = url2.pathname.match(/^\/s\/[^/]+\/p\/([^/]+)\/?$/);
+  if (!path2) return;
+  let name2;
+  try {
+    name2 = decodeURIComponent(path2[1]);
+  } catch {
+    return;
+  }
+  const slug = name2.match(/(?:^|-)([a-zA-Z0-9_]+)$/)?.[1];
+  if (!slug) return;
+  return { slug, url: origin2 + url2.pathname.replace(/\/$/, "") };
+}
 
 // node_modules/mdast-util-to-string/lib/index.js
 var emptyOptions = {};
@@ -12183,30 +12224,6 @@ function gfm(options) {
 
 // requirement.mjs
 var labelOf = (n) => n.value ?? n.alt ?? n.children?.map(labelOf).join("") ?? "";
-function location2(raw, base2) {
-  let u;
-  try {
-    u = new URL(raw, base2);
-  } catch {
-    return;
-  }
-  if (u.protocol !== "https:" || u.username || u.password) return;
-  return u;
-}
-function pageKey(url2, origin2) {
-  if (url2?.origin !== origin2) return;
-  const path2 = url2.pathname.match(/^\/s\/[^/]+\/p\/([^/]+)\/?$/);
-  if (!path2) return;
-  let name2;
-  try {
-    name2 = decodeURIComponent(path2[1]);
-  } catch {
-    return;
-  }
-  const slug = name2.match(/(?:^|-)([a-zA-Z0-9_]+)$/)?.[1];
-  if (!slug) return;
-  return { slug, url: origin2 + url2.pathname.replace(/\/$/, "") };
-}
 function references(text5, base2) {
   const tree = fromMarkdown(text5, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
   const defs = /* @__PURE__ */ new Map(), headings = [], refs = [];
@@ -12225,7 +12242,7 @@ function references(text5, base2) {
     if (["heading", "paragraph", "tableRow"].includes(n.type)) block = n;
     const add = (raw, label = "", line = n.position.start.line) => {
       if (!raw || raw.startsWith("#")) return;
-      const url2 = location2(raw, base2);
+      const url2 = pageLocation(raw, base2);
       if (!url2) return;
       const page = pageKey(url2, new URL(base2).origin);
       const design = ["figma.com", "www.figma.com"].includes(url2.hostname);
@@ -12255,7 +12272,7 @@ function references(text5, base2) {
   return refs;
 }
 async function collect(origin2, url2, session, signal, onPage) {
-  const root4 = pageKey(location2(url2), origin2);
+  const root4 = pageKey(pageLocation(url2), origin2);
   if (!root4) throw new Problem("\u8BF7\u586B\u5199 " + origin2 + "/s/\u7A7A\u95F4/p/\u9875\u9762 \u7684\u5B8C\u6574\u9700\u6C42\u94FE\u63A5\uFF0C\u4E0D\u80FD\u4F7F\u7528\u7A7A\u95F4\u9996\u9875\u3002");
   const queue = [root4], known = /* @__PURE__ */ new Map([[root4.slug, root4]]), seen = /* @__PURE__ */ new Map();
   const documents2 = [], parts = [], figmaLinks = [], edges = [];
@@ -12389,7 +12406,7 @@ function installRequirement({ ctx, library, tasks, projects, docmost, command, c
       if (!selected) throw new Problem("\u8BE5 workshop \u9879\u76EE\u4E0D\u5B58\u5728\uFF0C\u8BF7\u5237\u65B0\u5217\u8868\u5E76\u91CD\u65B0\u9009\u62E9\u9879\u76EE\u3002");
       project = selected.id;
       if (!docmost.origin) throw new Problem("\u8BF7\u5148\u5728\u73AF\u5883\u68C0\u67E5 \u2192 Docmost \u914D\u7F6E\u7AD9\u70B9\u3002");
-      const root4 = pageKey(location2(url2), docmost.origin);
+      const root4 = pageKey(pageLocation(url2), docmost.origin);
       if (!root4) throw new Problem("\u9700\u6C42\u94FE\u63A5\u5FC5\u987B\u662F " + docmost.origin + "/s/\u7A7A\u95F4/p/\u9875\u9762 \u7684\u5B8C\u6574 URL\u3002");
       const lock = project + "/" + root4.slug;
       if (running2.has(lock)) throw new Problem("\u8BE5\u9700\u6C42\u6B63\u5728\u8BFB\u53D6\uFF0C\u8BF7\u7B49\u5F85\u5F53\u524D\u4EFB\u52A1\u5B8C\u6210\u3002");
@@ -25276,9 +25293,9 @@ function apply(ctx) {
   installManual({ ...shared, designs, projects, docmost });
   installAutomation({ ...shared, designs, projects, tasks });
   ctx.server.route("GET", "/api/workshop/library", command(
-    z.strictObject({ project: project.optional(), archived: z.literal("1").optional() }),
-    ({ project: project2, archived }) => ({
-      ...library.library(project2, archived === "1"),
+    z.strictObject({ project: project.optional(), archived: z.literal("1").optional(), tree: z.literal("1").optional() }),
+    ({ project: project2, archived, tree }) => ({
+      ...library.library(project2, archived === "1", tree === "1"),
       capabilities: { blobs: !!ctx.get("blobs"), agents: !!ctx.get("agents") }
     })
   ));
