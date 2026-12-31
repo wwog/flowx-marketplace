@@ -21,6 +21,8 @@ export function apply(ctx) {
     // Give the CLI processes their own parent. If it crashes the OS can reap
     // them, even if the long-lived Flowx host stays up.
     const child = fork(new URL('./src/worker.mjs', import.meta.url), [], {
+      // Flowx clears Node mode after desktop startup. Electron skips its fork wrapper for URL entries.
+      env: process.versions.electron ? { ...process.env, ELECTRON_RUN_AS_NODE: '1' } : process.env,
       execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'advanced',
     })
     worker = child

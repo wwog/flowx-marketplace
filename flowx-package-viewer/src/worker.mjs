@@ -1,6 +1,9 @@
 import { createViewer } from './viewer.mjs'
 import { createSystem } from './system.mjs'
 
+// Package managers and apps launched via Finder must use their normal startup mode.
+delete process.env.ELECTRON_RUN_AS_NODE
+
 class ViewerError extends Error {
   constructor(status, code, message) {
     super(message)

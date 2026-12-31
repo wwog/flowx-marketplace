@@ -23,6 +23,7 @@ function fixture(t) {
   for (const name of ['brew', 'cargo', 'npm', 'pnpm', 'uv', 'rustup']) {
     writeFileSync(join(dir, name), `#!${process.execPath}
 import fs from 'node:fs'
+if (process.env.ELECTRON_RUN_AS_NODE) process.exit(1)
 const command = '${name}'
 const arg = process.argv[2]
 if (arg === '--version') console.log('1.0.0')
@@ -74,7 +75,7 @@ else if (command === 'npm' && arg === 'list') {
     routes.get('')({ response: { writeHead() {}, end(data) { result = data } } })
     return result
   }
-  return { pidFile, release, status, start, stop, bytes, worker: () => worker }
+  return { dir, pidFile, release, status, start, stop, bytes, worker: () => worker }
 }
 
 test('worker starts on demand, publishes partial results and serves repeated status polls without copying 10,000 rows', async t => {
@@ -101,6 +102,22 @@ test('worker starts on demand, publishes partial results and serves repeated sta
   const state = JSON.parse(Buffer.from(bytes))
   assert.equal(state.revision, f.status().revision)
   assert.equal(state.managers.find(m => m.id === 'npm').items.length, 10000)
+})
+
+test('Electron runs only the inventory worker in Node mode', async t => {
+  const f = fixture(t)
+  const executable = join(f.dir, 'electron')
+  writeFileSync(executable, `#!/bin/sh
+test "$ELECTRON_RUN_AS_NODE" = 1 || exit 1
+exec "${process.execPath}" "$@"
+`, { mode: 0o755 })
+  t.mock.property(process, 'versions', { ...process.versions, electron: '45.8.3' })
+  t.mock.property(process, 'execPath', executable)
+  writeFileSync(f.release, '')
+  await f.start()
+  assert.equal(process.env.ELECTRON_RUN_AS_NODE, undefined)
+  await until(() => !f.status().progress)
+  assert.equal(JSON.parse(f.bytes()).managers.find(m => m.id === 'npm').version, '1.0.0')
 })
 
 test('disposal stops the worker and its running CLI instead of leaving detached commands behind', async t => {
