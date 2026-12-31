@@ -21500,6 +21500,7 @@ function captureError(error) {
 
 // managed-browser.mjs
 import { spawn as spawn3 } from "node:child_process";
+import { once } from "node:events";
 import { lstatSync as lstatSync3, mkdirSync as mkdirSync2 } from "node:fs";
 import { rm as rm4 } from "node:fs/promises";
 import { dirname as dirname7, isAbsolute as isAbsolute7, join as join17 } from "node:path";
@@ -23759,7 +23760,41 @@ function checkSample(result, source) {
 }
 
 // managed-browser.mjs
-function launchBrowser(file, profile, login = false, { windowed = false } = {}) {
+function launchLogin(file, profile, start = spawn3) {
+  const child = start(file, [
+    "--user-data-dir=" + profile,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-mode",
+    "--disable-sync",
+    "https://www.figma.com/login"
+  ], { stdio: "ignore" });
+  const started = once(child, "spawn");
+  const done = Promise.withResolvers();
+  let closed4 = false;
+  child.once("close", () => {
+    closed4 = true;
+    done.resolve();
+  });
+  child.on("error", () => {
+  });
+  async function close() {
+    if (closed4) return;
+    if (process.platform !== "win32") child.kill("SIGTERM");
+    const timeout = Promise.withResolvers();
+    const timer = setTimeout(timeout.resolve, 8e3);
+    try {
+      await Promise.race([done.promise, timeout.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!closed4) throw new Problem("\u8BF7\u9000\u51FA\u521A\u624D\u7684\u4E13\u7528 Chrome \u7A97\u53E3\uFF0C\u7B49\u5F85\u51E0\u79D2\u518D\u8BD5\u3002\u65E0\u9700\u9000\u51FA\u65E5\u5E38\u6D4F\u89C8\u5668\u3002", 409);
+  }
+  return { started, close, get closed() {
+    return closed4;
+  } };
+}
+function launchBrowser(file, profile, { windowed = false } = {}) {
   const child = spawn3(
     file,
     [
@@ -23769,9 +23804,9 @@ function launchBrowser(file, profile, login = false, { windowed = false } = {}) 
       "--no-default-browser-check",
       "--disable-background-mode",
       "--disable-sync",
-      ...login ? ["--app=https://www.figma.com/login"] : windowed ? ["--no-startup-window"] : ["--headless=new", "--window-size=1600,1100", "about:blank"]
+      ...windowed ? ["--no-startup-window"] : ["--headless=new", "--window-size=1600,1100", "about:blank"]
     ],
-    { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: !login }
+    { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"], windowsHide: true }
   );
   const pending = /* @__PURE__ */ new Map();
   let seq = 0, closed4 = false, closing, rest = [], size2 = 0;
@@ -23851,7 +23886,7 @@ function launchBrowser(file, profile, login = false, { windowed = false } = {}) 
       clearTimeout(force);
     }
   }
-  return { send, hidden: !login && windowed, close: () => closing ??= shutdown(), get closed() {
+  return { send, hidden: windowed, close: () => closing ??= shutdown(), get closed() {
     return closed4;
   } };
 }
@@ -23932,7 +23967,7 @@ function captureAdapter(browser, source, { signal, progress } = {}) {
   } };
 }
 async function collect2(file, dir, options) {
-  const browser = launchBrowser(file, dir, false, { windowed: options.windowed });
+  const browser = launchBrowser(file, dir, { windowed: options.windowed });
   const stop = () => {
     void browser.close();
   };
@@ -23946,7 +23981,7 @@ async function collect2(file, dir, options) {
     await browser.close();
   }
 }
-function managedBrowser({ ctx, library }, { launch = launchBrowser, read: read2 = collect2, verifyLogin = verifyFiles, ...setup } = {}) {
+function managedBrowser({ ctx, library }, { openLogin = launchLogin, launch = launchBrowser, read: read2 = collect2, verifyLogin = verifyFiles, ...setup } = {}) {
   const chrome = chromeSetup(ctx, setup);
   const find = chrome.find;
   const sessions = /* @__PURE__ */ new Map();
@@ -24001,9 +24036,16 @@ function managedBrowser({ ctx, library }, { launch = launchBrowser, read: read2 
   async function dispose(project) {
     const s = sessions.get(project);
     if (!s) return;
+    const previous3 = s.state;
     s.state = "closing";
+    try {
+      await s.login?.close();
+    } catch (error) {
+      s.state = previous3;
+      if (disposed) return;
+      throw error;
+    }
     s.controller.abort();
-    await s.login?.close();
     await s.task?.catch(() => {
     });
     if (!s.retain && profile(project) === s.dir) await rm4(s.dir, { recursive: true, force: true, maxRetries: 4 });
@@ -24021,22 +24063,24 @@ function managedBrowser({ ctx, library }, { launch = launchBrowser, read: read2 
     s.state = "checking";
     s.test = null;
     s.task = (async () => {
-      let browser;
       try {
-        browser = s.login || launch(find(), s.dir, false, { windowed: true });
-        await verifyLogin(browser, signal, hiddenPage);
+        if (enable) await s.login.close();
+        signal.throwIfAborted();
+        const browser = launch(find(), s.dir, { windowed: true });
+        try {
+          await verifyLogin(browser, signal, hiddenPage);
+        } finally {
+          await browser.close();
+        }
         signal.throwIfAborted();
         if (enable) {
-          await browser.close();
-          s.login = null;
-          s.controller.signal.throwIfAborted();
           ctx.storage.set(key8(project), true);
+          s.login = null;
         }
         s.check = { ok: true, at: Date.now(), message: "Figma \u6587\u4EF6\u5217\u8868\u9A8C\u8BC1\u901A\u8FC7" };
       } catch (error) {
         s.check = { ok: false, at: Date.now(), message: timeout.aborted ? "\u9A8C\u8BC1\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5 Figma \u6587\u4EF6\u5217\u8868\u662F\u5426\u5DF2\u52A0\u8F7D\u3002" : /^PAGE_LOGIN/.test(error.message) ? "\u5C1A\u672A\u767B\u5F55\u6216\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u5B8C\u6210 Figma \u767B\u5F55\u540E\u91CD\u65B0\u9A8C\u8BC1\u3002" : captureError(error) };
       } finally {
-        if (!enable) await browser?.close();
         if (!s.controller.signal.aborted) s.state = s.check?.ok ? "ready" : previous3;
       }
     })();
@@ -24095,9 +24139,9 @@ function managedBrowser({ ctx, library }, { launch = launchBrowser, read: read2 
     } else if (s?.task || s?.state === "closing" || s?.state === "opening" || chrome.busy()) {
       throw new Problem("\u6B63\u5728\u5904\u7406\u5176\u4ED6\u64CD\u4F5C\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002", 409);
     } else if (action2 === "disable") {
+      await dispose(project);
       ctx.storage.delete(key8(project));
       ctx.storage.delete(modeKey(project));
-      await dispose(project);
     } else if (!info.compatible) {
       throw new Problem("\u8BF7\u5B89\u88C5 Chrome 146 \u6216\u66F4\u9AD8\u7248\u672C\uFF0C\u518D\u8BBE\u7F6E\u540E\u53F0\u91C7\u96C6\u3002");
     } else if (action2 === "windowed" || action2 === "headless") {
@@ -24110,19 +24154,19 @@ function managedBrowser({ ctx, library }, { launch = launchBrowser, read: read2 
       const login = { dir, state: "opening", controller: new AbortController() };
       sessions.set(project, login);
       try {
-        login.login = launch(find(), dir, true);
-        await login.login.send("Browser.getVersion");
+        login.login = openLogin(find(), dir);
+        await login.login.started;
         login.controller.signal.throwIfAborted();
         login.state = "login";
       } catch {
         if (sessions.get(project) === login && !disposed) {
-          login.retain = enabled(project);
+          login.retain = true;
           await dispose(project);
         }
         throw new Problem("\u65E0\u6CD5\u542F\u52A8\u4E13\u7528\u767B\u5F55\u7A97\u53E3\uFF0C\u8BF7\u68C0\u67E5 Chrome \u53CA\u7CFB\u7EDF\u6743\u9650\u3002");
       }
     } else if (action2 === "enable") {
-      if (s?.state !== "login" || s.login?.closed) throw new Problem("\u8BF7\u5148\u767B\u5F55\u4E13\u7528\u6D4F\u89C8\u5668\u3002", 409);
+      if (s?.state !== "login" || !s.login) throw new Problem("\u8BF7\u5148\u767B\u5F55\u4E13\u7528\u6D4F\u89C8\u5668\u3002", 409);
       await verify3(s, project, true);
     } else if (action2 === "verify" || action2 === "test") {
       if (s?.state !== "ready" || !enabled(project)) throw new Problem("\u8BF7\u5148\u767B\u5F55\u5E76\u542F\u7528\u540E\u53F0\u91C7\u96C6\u3002", 409);
