@@ -133,10 +133,12 @@ export function prepare(raw, source, mode, asset = false) {
 }
 
 // The expected list always comes from the first copy. A PNG failure cannot shrink it.
-export async function buildPackage({ raw, source, mode, asset, image, renderSlice, asDesign, revision, progress, signal }) {
+export async function buildPackage({ sample, raw, source, mode, asset, image, renderSlice, asDesign, revision, progress, signal }) {
   progress('识别画板和容器','scope')
   let { pack, remaining } = prepare(raw, source, mode, asset)
-  const exportable = pack.items.filter(item => item.purpose !== 'reference')
+  const exportable = pack.items.filter(item => item.purpose !== 'reference' &&
+    (!sample || !asDesign || asDesign(item.document,item.purpose)==='design'))
+  if(sample)exportable.splice(1)
   for (const [i, item] of exportable.entries()) {
     signal.throwIfAborted()
     progress('正在导出原生图 ' + (i+1) + '/' + exportable.length,'export',{unit:'原图',current:i+1,total:exportable.length})
@@ -154,7 +156,7 @@ export async function buildPackage({ raw, source, mode, asset, image, renderSlic
     }
   }
   signal.throwIfAborted()
-  if(renderSlice)for(const item of exportable){
+  if(!sample&&renderSlice)for(const item of exportable){
     if(item.purpose==='design'&&(!asDesign||asDesign(item.document,item.purpose)==='design'))
       remaining-=await collectSlices(item,renderSlice,signal,progress,remaining)
   }

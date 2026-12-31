@@ -1,6 +1,6 @@
 {
   "name": "workshop",
-  "version": "1.9.0-alpha.32",
+  "version": "1.9.0-alpha.34",
   "description": "把需求文档、Figma 设计稿和研发任务串成工作流。支持 Docmost、UI Spec 生成、Codex 会话、运行监控和断点续跑。",
   "entry": "./index.mjs",
   "client": "./client.js",

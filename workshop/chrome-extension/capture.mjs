@@ -41,7 +41,7 @@ export function checkedImage(input, result) {
   return { base64:file.base64, scale }
 }
 
-export async function capture(api, { source, tabId, mode, asset, signal, progress, windowId, reuse, scale }) {
+export async function capture(api, { sample, source, tabId, mode, asset, signal, progress, windowId, reuse, scale }) {
   const dedicated = tabId === undefined
   signal.throwIfAborted()
   if (dedicated) {
@@ -215,7 +215,7 @@ export async function capture(api, { source, tabId, mode, asset, signal, progres
             if(!current.count){last=Error('PAGE_EMPTY · 此页无可见图层，请检查网络、文件权限并展开 Layers');await delay(600);continue}
             progress('正在核对 Page · '+current.name+' · '+current.count+' 个顶层图层')
             await delay(350)
-            return await pagePackage({renderSlice,source,mode,signal,progress,scan:()=>page('scan'),select,copy,image,reuse})
+            return await pagePackage({sample,renderSlice,source,mode,signal,progress,scan:()=>page('scan'),select,copy,image,reuse})
           }
         }
         try { raw = await copy(); progress('正在识别设计稿范围','scope'); break }
@@ -238,7 +238,7 @@ export async function capture(api, { source, tabId, mode, asset, signal, progres
     if(dedicated&&mode==='smart'&&headingOf(raw.nodes[source.rootId]?.document)){
       pageId=await page('current')
       if(!/^\d+:\d+$/.test(pageId))throw Error('无法核实标题所在 Page，请展开图层面板或提供分区链接')
-      return await regionPackage({renderSlice,source,raw,pageId,mode,signal,progress,select,copy,image,scan:()=>page('catalog')})
+      return await regionPackage({sample,renderSlice,source,raw,pageId,mode,signal,progress,select,copy,image,scan:()=>page('catalog')})
     }
     if(dedicated&&reuse?.snapshot?.version===raw.version&&reuse.snapshot.batchId){
       const check=await copy(source,'verify')
@@ -247,7 +247,7 @@ export async function capture(api, { source, tabId, mode, asset, signal, progres
         batchId:reuse.snapshot.batchId,version:raw.version}),summary:'画板版本未变化，复用本地资料'}
     }
     return await buildPackage({
-      raw, source, mode, asset, signal, progress, renderSlice, revision:()=>copy(source,'verify'),
+      sample, raw, source, mode, asset, signal, progress, renderSlice, revision:()=>copy(source,'verify'),
       image,
     })
   } finally {

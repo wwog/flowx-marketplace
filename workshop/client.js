@@ -9765,6 +9765,11 @@ function Manual({ doc, post: post2, action: action2, busy }) {
       { className: "lb-panel lb-stack", style: { minWidth: 0 } },
       h6("h3", null, "\u4EA4\u7ED9 Codex \u6267\u884C"),
       error ? h6("p", { className: "lb-error" }, error) : data ? h6("small", null, "\u9700\u6C42 r" + revision + " \xB7 " + (hasDesign ? data.batches.filter((b) => b.count).map((b) => "\u8BBE\u8BA1 v" + b.version + "\uFF08" + b.count + " \u5F20\uFF09").join("\u3001") : "\u8BF7\u5148\u91C7\u96C6\u8BBE\u8BA1\u7A3F")) : null,
+      data?.batches.filter((b) => b.missing?.length).map((b) => h6(
+        "small",
+        { key: b.version, role: "status" },
+        "\u8BBE\u8BA1 v" + b.version + " \xB7 " + b.missing.length + " \u5F20\u7F3A\u5C11 PNG\uFF08" + b.missing.join("\u3001") + "\uFF09\uFF0C\u4ECD\u6309\u56FE\u5C42\u7ED3\u6784\u5F00\u53D1\uFF0C\u4EC5\u8DF3\u8FC7\u8FD9\u4E9B\u7A3F\u4EF6\u7684\u89C6\u89C9\u6BD4\u5BF9\u3002"
+      )),
       row5(
         h6("input", {
           type: "search",
@@ -9814,7 +9819,7 @@ function Manual({ doc, post: post2, action: action2, busy }) {
           null,
           h6("strong", null, "\u5C06\u4FEE\u6539 "),
           target.cwd,
-          h6("div", null, [target.platform, target.assets && "\u8D44\u6E90\u76EE\u5F55 " + target.assets].filter(Boolean).join(" \xB7 "))
+          h6("div", null, [target.platform, target.assets ? "\u8D44\u6E90\u76EE\u5F55 " + target.assets : "\u672A\u5B9A\u4F4D\u8D44\u6E90\u76EE\u5F55\uFF0C\u9700\u8981\u5207\u56FE\u65F6\u7531 Codex \u67E5\u627E\u6216\u9009\u62E9\u66FF\u4EE3\u65B9\u6848"].filter(Boolean).join(" \xB7 "))
         ))
       ),
       h6("label", null, "\u8865\u5145\u8BF4\u660E", h6("textarea", {
@@ -11070,67 +11075,130 @@ function Connector({ bridge }) {
     )
   );
 }
-function FigmaCapture({ bridge, project, projectName, refresh }) {
-  const [info, set] = useState9(null), [error, fail] = useState9(""), [busy, lock] = useState9(false);
+function FigmaCapture({ bridge, project, projectName, refresh, figmaTarget }) {
+  const [info, set] = useState9(null), [error, fail] = useState9(""), [busy, lock] = useState9("");
+  const [target, edit] = useState9(figmaTarget || ""), [retry, reload] = useState9(0), [edited, mark2] = useState9(false);
+  const [pollError, report] = useState9(""), [backup, expand] = useState9(false);
+  const state = info?.state, check = info?.check, test = info?.test, setup = info?.setup;
+  const installing = setup?.state === "busy", testing = state === "testing", running = state === "busy";
+  const login = state === "login", enabled = state === "ready" || running || testing;
+  const pending = running || testing || installing || state === "checking" || state === "opening" || state === "closing";
   useEffect8(() => {
-    if (!project) return;
-    let live = true;
-    api("capture/browser", { project }).then((data) => {
-      if (live) {
+    if (busy) return;
+    let live = true, timer;
+    async function read2() {
+      try {
+        const data = await api("capture/browser", project ? { project } : {});
+        if (!live) return;
         set(data);
-        fail("");
+        report("");
+        if (data.setup?.state === "busy" || ["busy", "testing", "checking", "opening", "closing", "login"].includes(data.state))
+          timer = setTimeout(read2, data.state === "login" ? 2500 : 1e3);
+      } catch (err) {
+        if (live) report(err.message);
       }
-    }).catch((err) => {
-      if (live) fail(err.message);
-    });
+    }
+    void read2();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
-  }, [project, refresh]);
-  async function change(action2) {
+  }, [project, refresh, busy, retry]);
+  async function change(action3) {
     if (busy) return;
-    lock(true);
+    lock(action3);
     fail("");
+    if (action3 === "test") mark2(true);
     try {
-      set(await post("capture/browser", { project, action: action2 }));
+      const body = { project: project || void 0, action: action3 };
+      if (action3 === "test") body.target = target.trim();
+      set(await post("capture/browser", body));
+      if (action3 === "test") mark2(false);
     } catch (err) {
       fail(err.message);
+      return;
     } finally {
-      lock(false);
+      lock("");
     }
   }
-  const login = info?.state === "login", running = info?.state === "busy";
-  const enabled = info?.state === "ready" || running;
-  const label2 = running ? "\u6B63\u5728\u540E\u53F0\u91C7\u96C6" : enabled ? "\u540E\u53F0\u91C7\u96C6\u5DF2\u542F\u7528" : login ? "\u7B49\u5F85\u767B\u5F55" : info?.enabled ? "\u672A\u627E\u5230\u4E13\u7528\u767B\u5F55\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55" : "\u4F7F\u7528\u4E13\u7528\u6D4F\u89C8\u5668";
+  const disabled = !!busy || pending;
+  const action2 = (text4, id, primary = false, off = disabled) => button(text4, () => change(id), primary ? "lb-primary" : "", { disabled: off });
+  const row5 = (...children) => h11("div", { className: "lb-row lb-wrap" }, ...children);
+  const note3 = (message, kind2) => h11("small", {
+    role: kind2 === "failed" ? "alert" : "status",
+    className: kind2 === "failed" ? "lb-error" : kind2 === "ok" ? "lb-accent" : ""
+  }, message);
+  const section = (...children) => h11("div", { className: "ws-browser-step" }, ...children);
+  const label2 = running ? "\u6B63\u5728\u540E\u53F0\u91C7\u96C6" : testing ? "\u6B63\u5728\u6D4B\u8BD5\u91C7\u96C6" : state === "checking" || ["enable", "verify"].includes(busy) ? "\u6B63\u5728\u9A8C\u8BC1\u767B\u5F55\u2026" : enabled ? !info.compatible ? "\u9700\u8981\u66F4\u65B0 Chrome" : check?.ok === false ? "\u767B\u5F55\u5F85\u9A8C\u8BC1" : "\u540E\u53F0\u91C7\u96C6\u5DF2\u542F\u7528" : login ? "\u7B49\u5F85\u767B\u5F55" : info?.enabled ? "\u672A\u627E\u5230\u4E13\u7528\u767B\u5F55\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55" : "\u672A\u542F\u7528";
   return h11(
     "div",
     { className: "lb-stack" },
     h11(
       "section",
       { className: "ws-install", "aria-label": "Figma \u540E\u53F0\u91C7\u96C6" },
-      h11(
-        "div",
-        { className: "lb-row lb-wrap" },
-        h11("strong", { className: "lb-grow" }, "Figma \u540E\u53F0\u91C7\u96C6"),
-        h11("small", { className: enabled ? "lb-accent" : "", role: "status" }, label2)
+      row5(h11("strong", { className: "lb-grow" }, "Figma \u540E\u53F0\u91C7\u96C6 \xB7 \u63A8\u8350"), note3(label2, enabled && info.compatible && check?.ok !== false ? "ok" : "")),
+      h11("small", null, "\u4F7F\u7528\u72EC\u7ACB\u7684 Chrome \u767B\u5F55\u73AF\u5883\uFF0C\u65E0\u9700\u5B89\u88C5\u6269\u5C55\u6216\u9010\u6279\u786E\u8BA4\u3002"),
+      !info && !error && !pollError && note3("\u6B63\u5728\u68C0\u6D4B\u672C\u673A Chrome\u2026"),
+      info && section(
+        row5(
+          h11("strong", { className: "lb-grow" }, "1. Chrome \u6D4F\u89C8\u5668"),
+          note3(!info.available ? "\u672A\u5B89\u88C5\u6216\u672A\u627E\u5230" : (info.managed ? "\u4E13\u7528 Chrome " : "\u672C\u673A\u6D4F\u89C8\u5668 ") + (info.version || "\u7248\u672C\u672A\u77E5") + (info.compatible ? " \xB7 \u53EF\u7528" : ""), info.compatible ? "ok" : "failed")
+        ),
+        !info.compatible && h11("small", null, "\u8BF7\u5B89\u88C5 Chrome 146 \u6216\u66F4\u9AD8\u7248\u672C\uFF0C\u5B8C\u6210\u540E\u53EF\u91CD\u65B0\u68C0\u6D4B\u3002"),
+        (!info.compatible || info.managed) && info.supported && h11("small", null, "\u4ECE Google \u4E0B\u8F7D\u4E13\u7528\u6D4F\u89C8\u5668\uFF0C\u4EC5\u4F9B workshop \u4F7F\u7528\uFF0C\u4E0D\u66FF\u6362\u7CFB\u7EDF Chrome\u3002"),
+        (installing || !info.compatible || info.managed) && row5(
+          installing ? action2("\u53D6\u6D88\u5B89\u88C5", "cancel-install", false, !!busy) : (!info.compatible || info.managed) && info.supported && action2(info.managed ? "\u68C0\u67E5\u5E76\u66F4\u65B0\u4E13\u7528 Chrome" : "\u4E00\u952E\u4E0B\u8F7D\u5B89\u88C5 Chrome", "install", !info.compatible, disabled || login),
+          !info.compatible && h11("a", { href: "https://www.google.com/chrome/", target: "_blank", rel: "noreferrer" }, "\u624B\u52A8\u4E0B\u8F7D Chrome \u2197")
+        ),
+        setup && note3(setup.message + (setup.percent != null ? " \xB7 " + setup.percent + "%" : ""), setup.state),
+        installing && h11("progress", { max: 100, value: setup.percent, "aria-label": "Chrome \u5B89\u88C5\u8FDB\u5EA6" })
       ),
-      !project ? h11("p", null, "\u5148\u9009\u62E9\u9879\u76EE\uFF0C\u518D\u542F\u7528\u540E\u53F0\u91C7\u96C6\u3002") : info && !info.available ? h11("p", null, "\u672A\u627E\u5230\u672C\u673A Chrome \u6216 Chromium\uFF0C\u53EF\u5B89\u88C5\u6D4F\u89C8\u5668\u540E\u91CD\u65B0\u68C0\u6D4B\u3002") : info && h11(
-        "div",
-        { className: "lb-stack" },
-        h11("p", null, login ? "\u5728\u4E13\u7528\u7A97\u53E3\u767B\u5F55 Figma\uFF0C\u5B8C\u6210\u540E\u56DE\u5230\u8FD9\u91CC\u542F\u7528\u3002\u4E13\u7528\u7A97\u53E3\u5C06\u5173\u95ED\u3002" : enabled ? info.windowed ? "\u9690\u85CF\u91C7\u96C6\u4F7F\u7528\u666E\u901A Chrome \u7684\u540E\u53F0\u9875\u9762\uFF0C\u65E0\u9700\u5207\u6362\u7A97\u53E3\u6216\u9010\u6279\u786E\u8BA4\u3002\u9700\u8981 Chrome 146 \u6216\u66F4\u9AD8\u7248\u672C\u3002" : "\u81EA\u52A8\u6A21\u5F0F\u4F18\u5148\u4F7F\u7528\u65E0\u754C\u9762 Chrome\u3002\u82E5 CloudFront \u8FD4\u56DE 403\uFF0C\u5C06\u81EA\u52A8\u6539\u7528 Chrome \u9690\u85CF\u9875\u9762\u4E00\u6B21\u3002\u91C7\u96C6\u6210\u529F\u540E\u672C\u9879\u76EE\u6CBF\u7528\u9690\u85CF\u91C7\u96C6\u3002" : "\u4F7F\u7528\u672C\u673A Chrome \u7684\u72EC\u7ACB\u767B\u5F55\u7A97\u53E3\u3002\u542F\u7528\u540E\u65E0\u9700\u5B89\u88C5\u6269\u5C55\uFF0C\u4E5F\u65E0\u9700\u9010\u6279\u786E\u8BA4\u3002"),
-        h11("small", null, "\u4EC5\u91C7\u96C6\u300C" + projectName + "\u300D\u4E2D\u521B\u5EFA\u9700\u6C42\u6216\u8FD0\u884C\u5DE5\u4F5C\u6D41\u65F6\u5F15\u7528\u7684\u8BBE\u8BA1\u3002\u91CD\u542F\u540E\u4FDD\u7559\u4E13\u7528\u767B\u5F55\uFF0C\u767B\u5F55\u8FC7\u671F\u9700\u91CD\u65B0\u8BA4\u8BC1\u3002\u5173\u95ED\u540E\u53F0\u91C7\u96C6\u4F1A\u6E05\u9664\u6B64\u9879\u76EE\u7684\u4E13\u7528\u767B\u5F55\u3002\u91C7\u96C6\u53EF\u80FD\u66F4\u65B0\u526A\u8D34\u677F\u3002"),
-        h11(
-          "div",
-          { className: "lb-row lb-wrap" },
-          !enabled && button(login ? "\u5DF2\u767B\u5F55\uFF0C\u542F\u7528\u672C\u9879\u76EE" : "\u767B\u5F55 Figma", () => change(login ? "enable" : "login"), "lb-primary", { disabled: busy || info.state === "closing" }),
-          enabled && button(info.windowed ? "\u5207\u6362\u5230\u81EA\u52A8\u6A21\u5F0F" : "\u4F7F\u7528\u9690\u85CF\u91C7\u96C6", () => change(info.windowed ? "headless" : "windowed"), "", { disabled: busy || running }),
-          (login || info.enabled) && button(login ? "\u53D6\u6D88\u767B\u5F55" : "\u5173\u95ED\u5E76\u6E05\u9664\u767B\u5F55", () => change("disable"), "", { disabled: busy || running }),
-          busy && h11("small", null, "\u6B63\u5728\u5207\u6362\u4E13\u7528\u6D4F\u89C8\u5668\u2026")
+      !project ? note3("\u5148\u9009\u62E9\u9879\u76EE\uFF0C\u518D\u767B\u5F55 Figma\u3002") : info && section(
+        h11("strong", null, "2. Figma \u767B\u5F55 \xB7 " + projectName),
+        h11("small", null, login ? info.closed ? "\u767B\u5F55\u7A97\u53E3\u5DF2\u5173\u95ED\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u3002" : "\u5728\u4E13\u7528\u7A97\u53E3\u5B8C\u6210\u767B\u5F55\uFF0C\u770B\u5230\u6587\u4EF6\u5217\u8868\u540E\u70B9\u51FB\u9A8C\u8BC1\u3002\u9A8C\u8BC1\u901A\u8FC7\u540E\u7A97\u53E3\u4F1A\u81EA\u52A8\u5173\u95ED\u3002" : enabled ? info.windowed ? "\u9690\u85CF\u91C7\u96C6\u4F7F\u7528\u666E\u901A Chrome \u7684\u540E\u53F0\u9875\u9762\uFF0C\u65E0\u9700\u5207\u6362\u7A97\u53E3\u6216\u9010\u6279\u786E\u8BA4\u3002" : "\u81EA\u52A8\u6A21\u5F0F\u4F18\u5148\u4F7F\u7528\u65E0\u754C\u9762 Chrome\uFF0C\u9047\u5230 CloudFront 403 \u4F1A\u5C1D\u8BD5 Chrome \u9690\u85CF\u9875\u9762\u3002" : "\u542F\u7528\u540E\u53EF\u540E\u53F0\u91C7\u96C6\u672C\u9879\u76EE\u9700\u6C42\u4E2D\u5F15\u7528\u7684\u8BBE\u8BA1\u3002\u91CD\u542F\u4FDD\u7559\u4E13\u7528\u767B\u5F55\u3002"),
+        check ? note3(check.message + " \xB7 " + new Date(check.at).toLocaleString(), check.ok ? "ok" : "failed") : enabled && note3("\u5C1A\u672A\u9A8C\u8BC1\u672C\u6B21\u767B\u5F55\uFF0C\u53EF\u70B9\u51FB\u300C\u9A8C\u8BC1\u767B\u5F55\u300D\u68C0\u67E5\u6587\u4EF6\u5217\u8868\u3002"),
+        row5(
+          !enabled && (login && !info.closed ? action2("\u9A8C\u8BC1\u767B\u5F55\u5E76\u542F\u7528", "enable", true, disabled || !info.compatible) : action2("\u767B\u5F55 Figma", "login", true, disabled || !info.compatible)),
+          enabled && action2("\u9A8C\u8BC1\u767B\u5F55", "verify", false, disabled || !info.compatible),
+          enabled && action2("\u91CD\u65B0\u767B\u5F55", "login", false, disabled || !info.compatible),
+          enabled && action2(info.windowed ? "\u5207\u6362\u5230\u81EA\u52A8\u6A21\u5F0F" : "\u4F7F\u7528\u9690\u85CF\u91C7\u96C6", info.windowed ? "headless" : "windowed", false, disabled || !info.compatible),
+          (login || info.enabled) && action2(info.enabled ? "\u5173\u95ED\u5E76\u6E05\u9664\u767B\u5F55" : "\u53D6\u6D88\u767B\u5F55", "disable")
         )
       ),
-      error && h11("small", { role: "alert", className: "lb-error" }, error)
+      project && info && section(
+        h11("strong", null, "3. \u6D4B\u8BD5\u91C7\u96C6"),
+        h11("input", {
+          className: "ws-test-link",
+          value: target,
+          disabled: disabled || !enabled,
+          "aria-label": "\u6D4B\u8BD5 Figma \u8282\u70B9\u94FE\u63A5",
+          placeholder: "\u7C98\u8D34\u5305\u542B node-id \u7684 Figma \u94FE\u63A5",
+          onChange: (e) => {
+            mark2(true);
+            edit(e.target.value);
+          }
+        }),
+        h11("small", null, "\u8BD5\u53D6\u4E00\u5F20\u8BBE\u8BA1\u7A3F\u7684\u56FE\u5C42 JSON \u548C 2\xD7 \u539F\u751F PNG\u3002\u4E0D\u4F1A\u4FDD\u5B58\u8D44\u6599\u6216\u542F\u52A8\u5DE5\u4F5C\u6D41\uFF0C\u53EF\u80FD\u66F4\u65B0\u526A\u8D34\u677F\u3002"),
+        row5(testing ? action2("\u53D6\u6D88\u6D4B\u8BD5", "cancel-test", false, !!busy) : action2("\u4E00\u952E\u6D4B\u8BD5\u91C7\u96C6", "test", true, disabled || !enabled || !info.compatible || !target.trim())),
+        test && !edited && note3([
+          test.ended ? "\u4E0A\u6B21\u6D4B\u8BD5 " + new Date(test.started).toLocaleTimeString() : "\u6D4B\u8BD5\u4E2D",
+          test.rootId && "\u76EE\u6807 " + test.rootId,
+          (test.state === "failed" ? "\u6D4B\u8BD5\u5931\u8D25 \xB7 " : "") + test.message,
+          Math.max(0, Math.round(((test.ended || Date.now()) - test.started) / 1e3)) + " \u79D2"
+        ].filter(Boolean).join(" \xB7 "), test.state)
+      ),
+      (error || pollError) && row5(note3(error || pollError, "failed"), button("\u91CD\u8BD5\u68C0\u6D4B", () => {
+        fail("");
+        reload((n) => n + 1);
+      }, "", { disabled: !!busy }))
     ),
-    h11("details", null, h11("summary", null, "\u4F7F\u7528 Chrome \u6269\u5C55\u91C7\u96C6"), h11(Connector, { bridge }))
+    h11(
+      "details",
+      { onToggle: (e) => expand(e.currentTarget.open) },
+      h11("summary", null, "\u5907\u7528\u65B9\u6848 \xB7 Chrome \u6269\u5C55\u91C7\u96C6"),
+      h11("p", null, "\u5DF2\u542F\u7528\u540E\u53F0\u91C7\u96C6\u7684\u9879\u76EE\u4F1A\u4F18\u5148\u4F7F\u7528\u4E13\u7528\u6D4F\u89C8\u5668\u3002\u5173\u95ED\u540E\u53F0\u91C7\u96C6\u4F1A\u6E05\u9664\u6B64\u9879\u76EE\u7684\u4E13\u7528\u767B\u5F55\u3002"),
+      backup && h11(Connector, { bridge })
+    )
   );
 }
 
@@ -11443,7 +11511,7 @@ function DocmostPanel({ refresh }) {
     small("\u5728 Flowx \u753B\u5E03\u6DFB\u52A0\u300C\u521B\u5EFA\u9700\u6C42\u300D\uFF0C\u7C98\u8D34 Docmost \u9875\u9762\u94FE\u63A5\u5E76\u9009\u62E9\u9879\u76EE\u3002")
   );
 }
-function Check({ bridge, project, projectName, close, settings }) {
+function Check({ figmaTarget, bridge, project, projectName, close, settings }) {
   const dialog = useRef7(null), lock = useRef7(false);
   const [tab, choose] = useState10(0);
   const [refresh, bump] = useState10(0);
@@ -11534,7 +11602,7 @@ function Check({ bridge, project, projectName, close, settings }) {
     h12(
       "div",
       { className: "ws-check-body lb-stack", key: tab },
-      tab === 4 ? h12(SkillPanel, { refresh, project, projectName }) : tab === 3 ? h12(DocmostPanel, { refresh }) : tab === 2 ? h12(FigmaCapture, { bridge, project, projectName, refresh }) : tab === 1 ? h12(Tools, { tools, settings }) : data ? h12(AgentPanel, { data, models, busy, onTest: test, error, checking }) : small(error || "\u6B63\u5728\u68C0\u6D4B Flowx \u670D\u52A1\u2026")
+      tab === 4 ? h12(SkillPanel, { refresh, project, projectName }) : tab === 3 ? h12(DocmostPanel, { refresh }) : tab === 2 ? h12(FigmaCapture, { figmaTarget, bridge, project, projectName, refresh }) : tab === 1 ? h12(Tools, { tools, settings }) : data ? h12(AgentPanel, { data, models, busy, onTest: test, error, checking }) : small(error || "\u6B63\u5728\u68C0\u6D4B Flowx \u670D\u52A1\u2026")
     )
   );
 }
@@ -11990,7 +12058,7 @@ function Report({ api: api2, owner, batchId }) {
       state && !state.offline && !latest && !progress && note("\u5728 Flowx \u5C06\u300C\u751F\u6210 UI Spec\u300D\u63A5\u5230\u300C\u91C7\u96C6\u8BBE\u8BA1\u7A3F\u300D\u540E\u3002\u5355\u72EC\u8FD0\u884C\u53EF\u7C98\u8D34\u5E26\u53CC\u5F15\u53F7\u7684\u91C7\u96C6\u8FD0\u884C ID\u3002"),
       latest && row3(
         note((progress ? "\u4E0A\u6B21\u7ED3\u679C \xB7 " : "") + latest.summary),
-        !current ? button(loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u67E5\u770B\u89C4\u683C", open, "", { disabled: loading }) : button("\u4E0B\u8F7D\u5B8C\u6574 UI Spec", () => download("workshop-ui-spec-" + latest.uiSpecId.slice(0, 12) + ".json", current))
+        !current ? button(loading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u67E5\u770B\u89C4\u683C", open, "", { disabled: loading }) : button(current.rawHandoff ? "\u4E0B\u8F7D\u56FE\u5C42\u4EA4\u63A5\u8BB0\u5F55" : "\u4E0B\u8F7D\u5B8C\u6574 UI Spec", () => download("workshop-ui-spec-" + latest.uiSpecId.slice(0, 12) + ".json", current))
       ),
       error && h16("small", { className: "lb-error" }, error),
       current && h16(
@@ -12187,6 +12255,9 @@ var style = `
 .lb .ws-install li+li{margin-top:4px}
 .lb .ws-install input{font-size:12px;flex-basis:160px}
 .lb .ws-install code{user-select:all}
+.lb .ws-install .ws-test-link{width:100%;min-width:0;flex:0 0 auto;box-sizing:border-box}
+.lb .ws-install progress{width:100%;height:6px;accent-color:var(--accent)}
+.lb .ws-browser-step{display:flex;flex-direction:column;gap:8px;padding-top:10px;border-top:1px solid var(--line);min-width:0}
 .lb .ws-install summary{padding:0}
 .lb dialog::backdrop{background:#11182055}
 .lb dialog label{display:flex;flex-direction:column;gap:6px;font-weight:500}
@@ -13466,12 +13537,12 @@ function Workbench({ storage, sidebar, closeSidebar, bridge, FilePicker }) {
       h20(
         "span",
         { className: "lb-grow " + (error ? "lb-error" : "lb-muted"), role: "status" },
-        error || notice || (busy ? "\u6B63\u5728\u540C\u6B65\u2026" : "workshop 1.9.0 alpha.32 \xB7 \u5F53\u524D\u4E3B\u673A")
+        error || notice || (busy ? "\u6B63\u5728\u540C\u6B65\u2026" : "workshop 1.9.0 alpha.34 \xB7 \u5F53\u524D\u4E3B\u673A")
       ),
       lib && button("\u91CD\u65B0\u8F7D\u5165", () => navigate(currentProject, doc && { id: doc.id }, tab, !!lib.archives), "lb-quiet", { disabled: busy })
     ),
     mode === "monitor" && createPortal(h20(RunMonitor, { initial: focusRun, close: () => open("") }), document.body),
-    mode === "check" && h20(Check, { key: currentProject, bridge, project: currentProject, projectName: lib.projects.find((p) => p.id === currentProject)?.name, settings: () => open("settings"), close: () => open("") }),
+    mode === "check" && h20(Check, { key: currentProject, figmaTarget: doc?.project === currentProject ? doc.links?.selected || doc.target : "", bridge, project: currentProject, projectName: lib.projects.find((p) => p.id === currentProject)?.name, settings: () => open("settings"), close: () => open("") }),
     mode === "settings" && h20(ProjectSettings, {
       project: currentProject,
       api,

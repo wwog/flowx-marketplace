@@ -76,7 +76,7 @@ const brief=e=>String(e.message).replace(/^Error:\s*/,'').split('\n')[0].slice(0
 const bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length
 const limit=64*1024*1024
 const cachedCount=p=>Number.isSafeInteger(p.images)?p.images:0
-export async function pagePackage({renderSlice,source,mode,signal,scan,select,copy,image,progress,reuse={},region}) {
+export async function pagePackage({sample,renderSlice,source,mode,signal,scan,select,copy,image,progress,reuse={},region}) {
   if(mode==='single')throw Error('PAGE_MODE · Page 无法作为单张稿复制，请选自动识别或使用具体画板链接')
   progress('核对采集图层清单','scope',null)
   const rows=await scan()
@@ -107,7 +107,7 @@ export async function pagePackage({renderSlice,source,mode,signal,scan,select,co
           part={cached,version:raw.version}
           break
         }
-        const result=await buildPackage({raw,renderSlice,asDesign:pagePurpose,source:node,mode:'auto',signal,progress:notify,
+        const result=await buildPackage({sample,raw,renderSlice,asDesign:pagePurpose,source:node,mode:'auto',signal,progress:notify,
           revision:()=>copy(node,'verify'),image:async(n,key)=>{
             try{return await image(n,key)}
             catch(e){signal.throwIfAborted();if(/签名|入口|权限/.test(e.message))throw e;return image(n,key,2)}
@@ -157,6 +157,7 @@ export async function pagePackage({renderSlice,source,mode,signal,scan,select,co
       pack.items.push(item)
     }
     complete++
+    if(sample&&part.items.some(item=>item.purpose==='design'))break
   }
   signal.throwIfAborted()
   if(!complete)throw Error('PAGE_FAILED · 所有图层均未收到结构。'+evidence.page.parts[0].error)

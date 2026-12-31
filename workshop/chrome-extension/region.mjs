@@ -47,7 +47,7 @@ export function chooseRows(header,rows){
   return [...sorted.filter(r=>selected.has(r)),...uncertain()]
 }
 
-export async function regionPackage({renderSlice,source,raw,scan,select,copy,signal,image,progress,mode,pageId}){
+export async function regionPackage({sample,renderSlice,source,raw,scan,select,copy,signal,image,progress,mode,pageId}){
   const anchor=raw.nodes[source.rootId].document
   const title=headingOf(anchor)
   const rows=await scan()
@@ -76,7 +76,7 @@ export async function regionPackage({renderSlice,source,raw,scan,select,copy,sig
     if(last.version!==raw.version||JSON.stringify(last.canvasBox)!==JSON.stringify(raw.canvasBox))throw Error('PAGE_CHANGED · 标题或坐标已变化')
     return picked
   }
-  return pagePackage({renderSlice,source,mode,signal,select,scan:verify,image,progress,
+  return pagePackage({sample,renderSlice,source,mode,signal,select,scan:verify,image,progress,
     region:{title,pageId,anchorVersion:raw.version},copy:async (expected,stage)=>{
       const part=await copy(expected,stage)
       const old=picked.find(r=>r.id===expected.rootId)
