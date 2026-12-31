@@ -30,8 +30,8 @@ export function integrateApproved(panel, items, project, request, initial = [], 
     view.body.append(element('p', '', '当前筛选没有待集成的本地候选。请先审阅代码并核对仓库绑定。'))
     return
   }
-  if (message) view.body.append(element('pre', 'rb-patch', message))
-  const list = element('div', 'rb-form rb-dispatch')
+  if (message) view.body.append(element('pre', 'fx-repair-patch', message))
+  const list = element('div', 'fx-repair-form fx-repair-dispatch')
   const summary = element('code')
   const consent = checkbox(project === 'demo' ? '已确认所选样例，仅模拟集成，不访问 Git' : '已确认选中工单及顺序，允许创建独立本地分支和去重引用')
   const picks = items.map(item => {
@@ -93,7 +93,7 @@ export async function reviewForm(panel, request, item, kind, agent, project, sig
       const view = panel('找回中断前的候选')
       const check = checkbox('已核实关联任务全部结束，工作区、设备及临时诊断均已处理')
       view.body.append(element('strong', '', ticket(item)), element('code', '', prepared.proposed.ref),
-        element('code', '', prepared.proposed.commit), element('p', 'rb-message', report.message),
+        element('code', '', prepared.proposed.commit), element('p', 'fx-repair-message', report.message),
         element('p', '', '只读核对 Git 引用、父提交和工单版本。匹配后仅补记为待审阅，不会修改代码或合并。'), check)
       const handling = handlingFields(view, item, prepared)
       view.action('核对并补记', () => view.saved('recoverCandidate', { card: ref, batch: prepared.batch,
@@ -110,10 +110,10 @@ export async function reviewForm(panel, request, item, kind, agent, project, sig
     if (kind === 'diff') {
       const { diff } = await request('candidateDiff', { card: ref })
       const view = panel('本地候选差异')
-      view.body.closest('dialog')?.classList.add('rb-inspector')
-      const patch = element('pre', 'rb-patch')
+      view.body.closest('dialog')?.classList.add('fx-repair-inspector')
+      const patch = element('pre', 'fx-repair-patch')
       for (const line of diff.split('\n')) {
-        patch.append(element('div', line.startsWith('+') ? 'rb-ok' : line.startsWith('-') ? 'rb-error' : '', line))
+        patch.append(element('div', line.startsWith('+') ? 'fx-repair-ok' : line.startsWith('-') ? 'fx-repair-error' : '', line))
       }
       view.body.append(element('code', '', item.candidate.commit), patch)
       return
@@ -123,8 +123,8 @@ export async function reviewForm(panel, request, item, kind, agent, project, sig
       if (report?.busy) throw new Error(report.message)
       const view = panel(decisions.release)
       const cleanup = item.preparation.cleanup
-      if (cleanup) view.body.append(element('p', cleanup.verified ? 'rb-ok' : 'rb-message', cleanup.message))
-      if (report && !cleanup?.verified) view.body.append(element('p', 'rb-message', report.message))
+      if (cleanup) view.body.append(element('p', cleanup.verified ? 'fx-repair-ok' : 'fx-repair-message', cleanup.message))
+      if (report && !cleanup?.verified) view.body.append(element('p', 'fx-repair-message', report.message))
       const check = checkbox(item.preparation.emulator ? '已核实宿主任务停止、设备空闲、临时日志与工作区已处理，可释放模拟器' :
         '已核实工作流、工作区和提交，本单没有尚在执行的任务')
       view.body.append(element('strong', '', '#' + item.id + ' · ' + item.title), check,
@@ -200,7 +200,7 @@ export async function reviewForm(panel, request, item, kind, agent, project, sig
       phrase.value = item.lesson?.phrase || ''
       const days = choice('有效期', [['0','长期'], ['30','30 天'], ['90','90 天']], String(item.lesson?.days || 0))
       const enabled = checkbox('确认适用范围并启用，取消勾选保存将停用', false)
-      if (item.lesson?.testFailed || item.lessonFeedback?.failed.length) body.append(element('strong', 'rb-message',
+      if (item.lesson?.testFailed || item.lessonFeedback?.failed.length) body.append(element('strong', 'fx-repair-message',
         '有关联测试打回，请先核对原因。保存将建立新版经验，历史反馈仍保留在原工单。'))
       if (item.lesson?.expires) body.append(element('small', '', '原到期时间 · ' + when(item.lesson.expires)))
       if (item.lesson?.draft) body.append(element('small', '', (item.lesson.compared ? '草稿来自 AI 复盘。' : '草稿取自人工处理说明。') +
@@ -233,7 +233,7 @@ export async function reviewForm(panel, request, item, kind, agent, project, sig
       body.append(element('code', '', commit.value), element('small', '', '只更新本地代码意见，不合并、不验收、不提测。'))
       if (kind === 'approve') body.append(slow)
     }
-    if (['takeover', 'return'].includes(kind)) body.append(element('p', 'rb-message',
+    if (['takeover', 'return'].includes(kind)) body.append(element('p', 'fx-repair-message',
       '只记录本地决定。待验收的工单将同时退回并重置检查清单。请先在宿主停止关联任务。'))
     body.append(field(({ candidate: '根因与修改方案', return: '退回原因', complete: '最终方案或处理说明' })[kind] || '补充说明（可选）', memo))
     if (!['complete', 'revoke'].includes(kind)) body.append(check)
@@ -251,11 +251,11 @@ export async function reviewForm(panel, request, item, kind, agent, project, sig
 // 临时查看同一基线下的两份补丁。只统计明确的增删行，不向服务端保存源码。
 export function comparePatches(panel, request, item) {
   const { body, action } = panel('对照本单补丁')
-  const demo = Boolean(body.closest('.rb-demo'))
+  const demo = Boolean(body.closest('.fx-repair-demo'))
   const editors = []
   const summary = element('small')
   body.append(element('small', '', '仅对照同一基线下的本单差异。没有候选时可留空左栏。普通对照不发送给 AI，看板不保存补丁。'))
-  const columns = element('div', 'rb-compare')
+  const columns = element('div', 'fx-repair-compare')
   // 统计全部差异，渲染行数单独限制。数量变化只作为复核线索。
   function summarize() {
     if (!editors.every(editor => editor.stats)) { summary.textContent = ''; return }
@@ -268,7 +268,7 @@ export function comparePatches(panel, request, item) {
     const input = element('textarea')
     input.rows = 6
     input.maxLength = 120000
-    const output = element('pre', 'rb-patch')
+    const output = element('pre', 'fx-repair-patch')
     const count = element('small')
     const editor = { input }
     editors.push(editor)
@@ -283,7 +283,7 @@ export function comparePatches(panel, request, item) {
         const remove = hunk && line.startsWith('-')
         if (add) plus++
         if (remove) minus++
-        if (index < 1500) fragment.append(element('div', add ? 'rb-ok' : remove ? 'rb-error' : '', line))
+        if (index < 1500) fragment.append(element('div', add ? 'fx-repair-ok' : remove ? 'fx-repair-error' : '', line))
       }
       editor.stats = seen ? { plus, minus } : undefined
       summarize()
@@ -329,7 +329,7 @@ export function comparePatches(panel, request, item) {
     tag.maxLength = 40
     view.body.append(field('适用标签', tag), field('候选经验（请核对并脱敏）', draft),
       element('small', '', '保存后默认停用。在复盘中心编辑并确认后才能用于其他工单。'))
-    if (item.lesson) view.body.append(element('strong', 'rb-message', '保存将替换现有经验并停用原内容。'), element('p', '', item.lesson.text))
+    if (item.lesson) view.body.append(element('strong', 'fx-repair-message', '保存将替换现有经验并停用原内容。'), element('p', '', item.lesson.text))
     view.action(item.lesson ? '替换为停用草稿' : '保存停用草稿', () => view.saved('lesson', {
       card: reference(item), text: draft.value, tag: tag.value, compared: true,
     }, '已保存复盘草稿'))

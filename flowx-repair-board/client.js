@@ -16,7 +16,7 @@ export async function apply(ctx) {
   const pinned = (await ctx.storage.get(pinKey).catch(() => false)) === true
   function mount(props) {
     // 切换时销毁原页面的订阅和请求，避免迟到的响应或快捷键影响另一种模式。
-    const node = element('div', 'rb-mount')
+    const node = element('div', 'fx-repair-mount')
     let view
     function show(demo) {
       view?.dispose()
@@ -65,15 +65,15 @@ function navigation(ctx, pinned) {
 }
 
 function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
-  const node = element('section', 'rb-page')
-  const side = element('div', 'rb-side')
-  const head = element('div', 'rb-head')
-  const content = element('div', 'rb-board')
-  const modal = element('dialog', 'rb-modal')
+  const node = element('section', 'fx-repair-page')
+  const side = element('div', 'fx-repair-side')
+  const head = element('div', 'fx-repair-head')
+  const content = element('div', 'fx-repair-board')
+  const modal = element('dialog', 'fx-repair-modal')
   const feedback = element('div')
   feedback.setAttribute('role', 'status')
   node.append(element('style', '', styles + deskStyles), modal)
-  const catalog = element('div', 'rb-catalog')
+  const catalog = element('div', 'fx-repair-catalog')
   catalog.append(head, content)
   const lifetime = new AbortController()
   let session, project, writable, board, loading = false
@@ -112,13 +112,13 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
     if (before === project) return refreshed
   }, () => selected.clear(), () => project, agent, lifetime.signal)
   const lanes = laneView(content, ctx.storage, popups.detail)
-  const metrics = element('div', 'rb-metrics')
+  const metrics = element('div', 'fx-repair-metrics')
   const group = choice('分组', [['', '不分组'], ['owner', '按处理人分组'], ['status', '按远端状态分组'], ['tag', '按首标签分组']], '')
   const sort = choice('顺序', [['priority', '优先级'], ['recent', '最近处理'], ['oldest', '等待最久'], ['catalog', '目录顺序']], 'priority')
   const label = choice('标签', [['', '全部标签']], '')
   const mode = choice('任务范围', [['', '所有任务'], ['running', 'Agent 进行中'], ['waiting', '等待确认'],
     ['failed', '近期执行失败'], ['steps', '检查未完成'], ['mine', '有修复计划'], ['pinned', '已置顶']], '')
-  const active = element('div', 'rb-agent-summary')
+  const active = element('div', 'fx-repair-agent-summary')
   for (const pick of [group, sort, label, mode]) pick.onchange = render
   function focus(id) {
     search.value = owners.value = status.value = phase.value = label.value = mode.value = ''
@@ -145,7 +145,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
   const area = choice('显示范围', [['active', '活跃缺陷'], ['pending', '待核实'], ['archive', '已归档'], ['all', '全部缺陷']], 'active')
   const scope = element('small')
   side.append(scope, settings, fullSync, navigation(ctx, pinned))
-  const heading = element('div', 'rb-grow')
+  const heading = element('div', 'fx-repair-grow')
   const title = element('h1', '', '全部工单')
   const stamp = element('small')
   heading.append(title)
@@ -166,24 +166,24 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
   }, 'fx-btn-ghost')
   const tools = row(search, area, owners, phase, reset)
   const facets = row(status, label, mode, group, sort)
-  facets.classList.add('rb-facets')
-  const advanced = element('details', 'rb-more')
+  facets.classList.add('fx-repair-facets')
+  const advanced = element('details', 'fx-repair-more')
   advanced.append(element('summary', '', '更多筛选与分组'), facets)
   tools.append(advanced)
-  tools.classList.add('rb-tools')
-  const switcher = element('div', 'rb-switch')
+  tools.classList.add('fx-repair-tools')
+  const switcher = element('div', 'fx-repair-switch')
   for (const [id, label] of [['board', '看板'], ['list', '列表']]) {
     const option = button(label, () => { view = id; render() })
     option.value = id
     switcher.append(option)
   }
-  const summary = element('div', 'rb-summary')
+  const summary = element('div', 'fx-repair-summary')
   const review = button('集中核实', () => {
     search.value = owners.value = status.value = phase.value = label.value = mode.value = ''
     area.value = 'pending'
     render()
   }, 'fx-btn-ghost')
-  const totals = element('span', 'rb-grow')
+  const totals = element('span', 'fx-repair-grow')
   const selectAll = button('选中可见已验证（最多 50 张）', () => {
     for (const item of visible()) if (selectable(item) && selected.size < 50) selected.set(item.id, item.revision ?? 0)
     render()
@@ -196,7 +196,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
   }, 'fx-btn-primary')
   summary.append(totals, review, clear, selectAll, preview)
   const catalogActions = row()
-  catalogActions.classList.add('rb-catalog-actions')
+  catalogActions.classList.add('fx-repair-catalog-actions')
   head.append(row(heading, switcher, catalogActions), metrics, tools, summary)
   const desk = reviewDesk({ node, catalog, side, projects, feedback, sync, refresh, queue, popups,
     modal, render, signal: lifetime.signal, active, stamp, batches, enterDemo, focusCatalog: focus })
@@ -217,7 +217,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
   }
 
   function message(text, cls = '') {
-    feedback.className = 'rb-alert ' + cls
+    feedback.className = 'fx-repair-alert ' + cls
     feedback.textContent = text
   }
 
@@ -258,9 +258,9 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
       const last = await ctx.storage.get('project').catch(() => undefined)
       if (data.items.some(item => item.key === last)) projects.value = last
       project = projects.value
-      if (!project) message('请在 Apps 中核对 TAPD 项目访问权限', 'rb-message')
+      if (!project) message('请在 Apps 中核对 TAPD 项目访问权限', 'fx-repair-message')
     } catch (error) {
-      message(error.message, 'rb-error')
+      message(error.message, 'fx-repair-error')
     } finally {
       loading = false
       controls()
@@ -308,7 +308,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
       if (!writable) alerts.push('当前连接只读，可在本地送验和退回')
       if (board.items.some(item => item.pending)) alerts.push('有提测结果待核实，请打开对应卡片回读')
       if (board.syncing) alerts.push('项目目录正在同步，请稍后刷新')
-      message([notice, ...alerts].filter(Boolean).join(' · '), alerts.length ? 'rb-message' : 'rb-ok')
+      message([notice, ...alerts].filter(Boolean).join(' · '), alerts.length ? 'fx-repair-message' : 'fx-repair-ok')
       return board
     } catch (error) {
       // 连接变更时立即清空旧账户内容。普通刷新失败保留上次成功的目录。
@@ -316,7 +316,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
         content.replaceChildren()
         scope.textContent = stamp.textContent = ''
       }
-      message(error.message + (board ? ' · 保留上次列表，请同步后核对' : ''), 'rb-error')
+      message(error.message + (board ? ' · 保留上次列表，请同步后核对' : ''), 'fx-repair-error')
     } finally {
       loading = false
       controls()
@@ -368,8 +368,8 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
   }
 
   function card(item, compact) {
-    const node = element('article', 'rb-card')
-    const meta = row(element('small', 'rb-grow', '#' + item.id), element('span', 'rb-badge', item.status || '未知状态'))
+    const node = element('article', 'fx-repair-card')
+    const meta = row(element('small', 'fx-repair-grow', '#' + item.id), element('span', 'fx-repair-badge', item.status || '未知状态'))
     if (selectable(item) && writable) {
       const pick = checkbox('', selected.has(item.id))
       const box = pick.firstChild
@@ -382,25 +382,25 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
       meta.prepend(pick)
     }
     const title = button(item.title || '未命名缺陷', () => popups.detail(item))
-    title.className = 'rb-ticket'
-    const details = element('div', 'rb-grow')
+    title.className = 'fx-repair-ticket'
+    const details = element('div', 'fx-repair-grow')
     details.append(title)
-    if (item.pending) details.append(element('div', 'rb-message', '待核实 · ' + item.pending.destination.to))
+    if (item.pending) details.append(element('div', 'fx-repair-message', '待核实 · ' + item.pending.destination.to))
     else if (item.last) {
       const last = item.last
       const label = [actions[last.action], last.release, last.memo].filter(Boolean).join(' · ')
       details.append(element('small', '', label.length > 88 ? label.slice(0, 88) + '…' : label))
     }
-    if (item.archived) details.append(element('small', 'rb-message', item.terminal ? '远端终态 · 已归档' : '本地归档'))
+    if (item.archived) details.append(element('small', 'fx-repair-message', item.terminal ? '远端终态 · 已归档' : '本地归档'))
     if (item.agent?.open && ['verification', 'verified'].includes(item.stage)) {
-      details.append(element('small', 'rb-message', '仍有关联任务，请先核对最新结果和送验依据'))
+      details.append(element('small', 'fx-repair-message', '仍有关联任务，请先核对最新结果和送验依据'))
     }
-    if (item.missing) details.append(element('div', 'rb-message', '目录中缺失，请核对在线详情'))
+    if (item.missing) details.append(element('div', 'fx-repair-message', '目录中缺失，请核对在线详情'))
     const info = element('div')
-    if (view === 'list') info.append(element('span', 'rb-badge', stages[columnFor(item)][0]), element('br'))
+    if (view === 'list') info.append(element('span', 'fx-repair-badge', stages[columnFor(item)][0]), element('br'))
     info.append(element('small', '', item.assignee || '未指派'))
-    if (item.release) info.append(element('div', 'rb-note', '本地版本 · ' + item.release))
-    if (item.commit) info.append(element('div', 'rb-note', item.commit))
+    if (item.release) info.append(element('div', 'fx-repair-note', '本地版本 · ' + item.release))
+    if (item.commit) info.append(element('div', 'fx-repair-note', item.commit))
     const quick = nextAction(item)
     const operation = item.archived ? (item.terminal ? '查看详情' : '恢复卡片') : item.pending ? '核实结果' : quick === 'agent' ? '查看进度' : actions[quick]
     const footer = row(button(operation, () => popups.detail(item, quick)))
@@ -423,10 +423,10 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
     if (catalog.hidden) return
     const items = visible()
     if (!items.length) {
-      content.className = 'rb-list'
+      content.className = 'fx-repair-list'
       const why = board.items.length ? '当前筛选没有匹配的工单' :
         board.syncedAt ? '该项目目录暂无缺陷' : '点击「同步 TAPD」读取已有缺陷'
-      const empty = element('div', 'rb-empty', why)
+      const empty = element('div', 'fx-repair-empty', why)
       empty.append(board.items.length ? button('查看全部', () => focus('all')) :
         button('同步 TAPD', () => load(true), 'fx-btn-primary'))
       content.replaceChildren(empty)
@@ -441,7 +441,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
   const poll = setInterval(async () => {
     const snapshot = board
     // 尚未创建工作流时，也要在设置页接收其他窗口保存的项目选择。
-    if (!snapshot || (!snapshot.automation?.workflow && !node.querySelector('.rb-options:not([hidden]),.rb-home:not([hidden])')) || refreshing || loading || modal.open || lanes.dragging() ||
+    if (!snapshot || (!snapshot.automation?.workflow && !node.querySelector('.fx-repair-options:not([hidden]),.fx-repair-home:not([hidden])')) || refreshing || loading || modal.open || lanes.dragging() ||
         document.hidden || !node.isConnected || !node.getClientRects().length) return
     refreshing = true
     try {
@@ -451,7 +451,7 @@ function page(ctx, { closeSidebar = () => {} }, pinned, enterDemo) {
       if (pulse.sequence !== snapshot.automation.sequence) await load(false)
       else if (!loading && snapshot.automation.running && !node.contains(document.activeElement)) desk.draw(board)
     } catch {
-      if (!lifetime.signal.aborted && snapshot === board) message('无法刷新调度进度，请重新连接', 'rb-message')
+      if (!lifetime.signal.aborted && snapshot === board) message('无法刷新调度进度，请重新连接', 'fx-repair-message')
     } finally {
       refreshing = false
     }

@@ -4,10 +4,10 @@ import { linkFor, planBadge } from './activity.js'
 // 任务和审核操作交给原生事项组件，保留宿主的权限、工作区、撤销和会话恢复逻辑。
 function agentArea(host, issue, mount, project) {
   if (!mount) {
-    host.append(element('p', 'rb-message', '请先启用 Flowx Agent，即可从这里分析工单、准备草稿或在独立工作区修复。'))
+    host.append(element('p', 'fx-repair-message', '请先启用 Flowx Agent，即可从这里分析工单、准备草稿或在独立工作区修复。'))
     return
   }
-  const root = element('div', 'rb-agent')
+  const root = element('div', 'fx-repair-agent')
   host.append(root)
   return mount(root, linkFor(project, issue.id))
 }
@@ -22,7 +22,7 @@ function planEditor(body, card, ref, version, view) {
   const memo = element('textarea')
   memo.value = plan.memo
   memo.maxLength = 2000
-  const steps = element('div', 'rb-steps')
+  const steps = element('div', 'fx-repair-steps')
   const count = element('strong')
   function progress() {
     const all = steps.querySelectorAll('input[type=checkbox]')
@@ -61,9 +61,9 @@ function planEditor(body, card, ref, version, view) {
 
 function showPlan(body, card) {
   if (!card.plan) return
-  const block = element('section', 'rb-planned')
+  const block = element('section', 'fx-repair-planned')
   block.append(planBadge(card, false))
-  if (card.plan.memo) block.append(element('div', 'rb-note', card.plan.memo))
+  if (card.plan.memo) block.append(element('div', 'fx-repair-note', card.plan.memo))
   for (const step of card.plan.steps) block.append(element('div', '', (step.done ? '✓ ' : '○ ') + step.text))
   body.append(block)
 }
@@ -72,11 +72,11 @@ function showPlan(body, card) {
 export function inspector(view, data, initial, mount, project, history) {
   const { card, issue, version, archived } = data
   const editable = !archived && !card.pending && ['pending', 'attention', 'repair'].includes(card.stage)
-  const tabs = element('div', 'rb-tabs')
-  const overview = element('div', 'rb-form')
-  const plan = element('div', 'rb-form')
-  const agent = element('div', 'rb-form')
-  const events = element('div', 'rb-form')
+  const tabs = element('div', 'fx-repair-tabs')
+  const overview = element('div', 'fx-repair-form')
+  const plan = element('div', 'fx-repair-form')
+  const agent = element('div', 'fx-repair-form')
+  const events = element('div', 'fx-repair-form')
   view.body.append(tabs, overview, plan, agent, events)
   const entries = [['detail', '缺陷与验收', overview], ['plan', '修复计划', plan],
     ['agent', 'Agent 会话', agent], ['history', '时间线 · ' + card.history.length, events]]

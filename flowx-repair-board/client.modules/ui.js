@@ -24,7 +24,7 @@ export function element(tag, cls = '', text = '') {
 }
 
 export function row(...children) {
-  const node = element('div', 'rb-row')
+  const node = element('div', 'fx-repair-row')
   node.append(...children)
   return node
 }
@@ -51,7 +51,7 @@ export function choice(name, options, value) {
 }
 
 export function checkbox(label, checked = false) {
-  const node = element('label', 'rb-check')
+  const node = element('label', 'fx-repair-check')
   const box = element('input')
   box.type = 'checkbox'
   box.checked = checked
@@ -72,7 +72,7 @@ export function ticket(item) {
 }
 
 export function tapdLink(project, id) {
-  const link = element('a', 'rb-link', '前往 TAPD 核对 ↗')
+  const link = element('a', 'fx-repair-link', '前往 TAPD 核对 ↗')
   link.href = 'https://www.tapd.cn/tapd_fe/' + encodeURIComponent(project) + '/bug/detail/' + encodeURIComponent(id)
   link.target = '_blank'
   link.rel = 'noopener noreferrer'

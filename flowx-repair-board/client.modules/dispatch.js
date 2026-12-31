@@ -25,10 +25,10 @@ export async function dispatch(panel, request, project, items, signal, agent) {
     const filter = element('input')
     filter.type = 'search'
     filter.placeholder = '按标题或编号定位'
-    const list = element('div', 'rb-form rb-dispatch')
-    const confirmed = element('div', 'rb-form rb-confirmed')
+    const list = element('div', 'fx-repair-form fx-repair-dispatch')
+    const confirmed = element('div', 'fx-repair-form fx-repair-confirmed')
     const accept = checkbox('已核对工单、项目和执行方式，允许将所选缺陷正文交给当前 Agent')
-    const caution = element('span', 'rb-message')
+    const caution = element('span', 'fx-repair-message')
     const count = element('strong')
     const selected = new Map()
     const candidates = items.filter(item => ['pending', 'repair', 'attention'].includes(item.stage) &&
@@ -62,22 +62,22 @@ export async function dispatch(panel, request, project, items, signal, agent) {
             const issue = linkFor(project, item.id)
             const tasks = await post('/tasks/issue', issue, signal)
             if (tasks.some(task => task.workspace?.applying)) {
-              line.append(element('small', 'rb-message', '上次合并需要核实，已跳过'))
+              line.append(element('small', 'fx-repair-message', '上次合并需要核实，已跳过'))
             } else if (tasks.some(task => ['queued', 'running'].includes(task.status))) {
-              line.append(element('small', 'rb-message', '已有任务，已跳过'))
+              line.append(element('small', 'fx-repair-message', '已有任务，已跳过'))
             } else if (!stopped && !signal.aborted) {
               const claim = await request('dispatch', { card: reference(item), title: item.title, updated: item.updated, claim: true })
               if (!claim.batch) throw new Error('未取得分发预留，请确认看板版本')
               if (stopped || signal.aborted) {
-                line.append(element('small', 'rb-message', '未发出，请在运行队列核实并解除预留'))
+                line.append(element('small', 'fx-repair-message', '未发出，请在运行队列核实并解除预留'))
                 break
               }
               requested = true
               await post('/tasks/issue/start', { ...issue, ...destination }, signal)
-              line.append(element('small', 'rb-ok', '已交给 Agent，结束后请在运行队列核实并解除预留'))
+              line.append(element('small', 'fx-repair-ok', '已交给 Agent，结束后请在运行队列核实并解除预留'))
             } else break
           } catch (error) {
-            line.append(element('small', 'rb-error', requested ? '请先核对 Agent 队列，本次停止后续分发' : error.message))
+            line.append(element('small', 'fx-repair-error', requested ? '请先核对 Agent 队列，本次停止后续分发' : error.message))
             if (requested) { stopped = true; break }
           }
           dispatched++

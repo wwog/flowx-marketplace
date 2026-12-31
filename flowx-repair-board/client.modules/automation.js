@@ -70,7 +70,7 @@ export function projectChoice(view, board, project, signal) {
   const config = board.automation
   const current = config.local || ''
   const target = board.projectLabel || project
-  const root = element('div', 'rb-binding')
+  const root = element('div', 'fx-repair-binding')
   const select = choice('代码项目', [[current, '正在读取本地项目…']], current)
   select.disabled = true
   const status = element('small')
@@ -78,9 +78,9 @@ export function projectChoice(view, board, project, signal) {
   const change = button('')
   const confirm = button('确认更换绑定', () => bind(), 'fx-btn-primary')
   const cancel = button('取消', () => render())
-  const warning = element('div', 'rb-message')
+  const warning = element('div', 'fx-repair-message')
   const approval = row(confirm, cancel)
-  const help = element('details', 'rb-binding-help')
+  const help = element('details', 'fx-repair-binding-help')
   const steps = element('ol')
   for (const text of [
     '点击 Flowx 左上角的「Agent」。',
@@ -105,7 +105,7 @@ export function projectChoice(view, board, project, signal) {
     warning.hidden = approval.hidden = true
     change.hidden = !item || linked || config.running
     change.textContent = binding ? '更换绑定' : '立即绑定'
-    status.className = linked ? 'rb-ok' : ''
+    status.className = linked ? 'fx-repair-ok' : ''
     status.textContent = message || (config.running ? '批次运行中，结束后可更换代码项目。' :
       !projects.length ? '请先在 Agent 中添加本地代码仓库。' :
       !item ? (select.value ? '原项目不可用，请重新选择。' : '请选择本地仓库，可在这里直接绑定。') :
@@ -196,7 +196,7 @@ export function automationSettings(panel, board, project, signal, guide) {
   const owner = board.settings.assignee
   const view = panel('调度设置')
   if (guide?.back) view.returnLink(guide.back)
-  view.body.classList.add('rb-schedule')
+  view.body.classList.add('fx-repair-schedule')
   const picker = projectChoice(view, board, project, signal)
   const local = picker.select
   const workflow = choice('执行工作流', [['', '自动复用或创建手动工作流']], '')
@@ -236,7 +236,7 @@ export function automationSettings(panel, board, project, signal, guide) {
   const enabled = checkbox('允许工作流自行同步并按以上条件接单', config.enabled)
   const continuous = checkbox('连续接单 · 每批收尾后继续处理本次同步的剩余工单，直到清空或暂停', config.continuous)
   const timed = checkbox('由看板管理定时任务', Boolean(config.schedule))
-  const timing = element('div', 'rb-form')
+  const timing = element('div', 'fx-repair-form')
   const clock = config.schedule
   const frequency = choice('触发频率', [['0', '每天一次'], ...[5, 10, 15, 30, 60].map(n =>
     [String(n), '每 ' + n + ' 分钟'])], String(clock?.interval ?? 30))
@@ -250,7 +250,7 @@ export function automationSettings(panel, board, project, signal, guide) {
   minute.max = '59'
   minute.required = true
   minute.value = String(clock?.minute ?? 0)
-  const daily = element('div', 'rb-form')
+  const daily = element('div', 'fx-repair-form')
   daily.append(field('每日开始小时内的分钟（0 至 59）', minute))
   const plan = element('small')
   plan.setAttribute('role', 'status')
@@ -269,10 +269,10 @@ export function automationSettings(panel, board, project, signal, guide) {
     option.onchange = () => { check.firstChild.checked = false }
   }
   refreshMode()
-  const advanced = element('details', 'rb-tuning')
-  const extra = element('div', 'rb-form')
+  const advanced = element('details', 'fx-repair-tuning')
+  const extra = element('div', 'fx-repair-form')
   advanced.append(element('summary', '', '高级设置 · 工作流、超时与材料权限'), extra)
-  const preview = element('div', 'rb-scope')
+  const preview = element('div', 'fx-repair-scope')
   preview.setAttribute('role', 'status')
   const workflowHint = element('small')
   const workflowInfo = element('small')
@@ -342,10 +342,19 @@ export function automationSettings(panel, board, project, signal, guide) {
     updatePreview()
   }
   updatePreview()
-  view.body.append(element('strong', '', '默认处理人 · ' + owner), picker.root,
+  // 项目、范围和自动接单分组展示，保留原控件以便预检跳转和校验定位。
+  const projectGroup = element('section')
+  const projectHeading = element('h3', '', '执行项目')
+  projectHeading.append(element('small', '', '默认处理人 · ' + owner))
+  projectGroup.append(projectHeading, picker.root)
+  const scopeGroup = element('section')
+  scopeGroup.append(element('h3', '', '工单范围与并发'),
     row(field('远端状态', status), field('标题关键词（可选）', filter)),
-    row(field('每批上限', limit), field('并发上限', concurrency)), preview,
-    element('h3', '', '自动接单'), enabled, continuous, timed, timing, plan, workflowHint, advanced, check)
+    row(field('每批上限', limit), field('并发上限', concurrency)), preview)
+  const automaticGroup = element('section')
+  automaticGroup.append(element('h3', '', '自动接单'), enabled, continuous, timed, timing, plan, workflowHint)
+  check.classList.add('fx-repair-permission')
+  view.body.append(projectGroup, scopeGroup, automaticGroup, advanced, check)
   extra.append(field('执行工作流', workflow), workflowInfo,
     element('small', '', '实际并发还受宿主限制。20 分钟仅作提醒。'),
     field('每次触发接单总时长（分钟，0 表示不限）', batchTime),
@@ -357,7 +366,7 @@ export function automationSettings(panel, board, project, signal, guide) {
     stopRepeats, cleanup, element('h3', '', '代码与材料权限'),
     candidate, element('small', '', '候选模式支持既有 Android 源文件的精确替换。认可后可在交付管理创建集成分支。关闭时使用宿主合并审批。'),
     field('专用模拟器序列号（仅候选模式）', emulator), device, design, media,
-    ...(config.mediaNotice ? [element('strong', 'rb-message', config.mediaNotice)] : []),
+    ...(config.mediaNotice ? [element('strong', 'fx-repair-message', config.mediaNotice)] : []),
     field('每单视频逐帧上限（含手选材料，0 关闭，最多 10800）', frameLimit),
     element('small', '', '需要 FFmpeg 和支持图像的模型。首批最多 6 帧，后续保留一张相邻参考图。例如 300 帧至少调用 60 次，超限整段转人工。请先脱敏。'))
   // 直接引用表单控件，避免依赖字段顺序。跳转不代替用户勾选权限。
@@ -369,7 +378,7 @@ export function automationSettings(panel, board, project, signal, guide) {
     const label = destination?.closest('label')
     if (label) {
       if (advanced.contains(label)) advanced.open = true
-      const tip = element('div', 'rb-guide')
+      const tip = element('div', 'fx-repair-guide')
       tip.append(element('strong', '', guide.title), element('small', '', guide.help))
       label.before(tip)
       const control = label.querySelector('input,select')
@@ -378,7 +387,7 @@ export function automationSettings(panel, board, project, signal, guide) {
     }
   }
   // 在表单锁定前定位到第一个错误；高级字段出错时先展开，保留已有输入。
-  const problem = element('small', 'rb-error')
+  const problem = element('small', 'fx-repair-error')
   problem.setAttribute('role', 'alert')
   function flag(control, text) {
     if (advanced.contains(control)) advanced.open = true
@@ -465,7 +474,7 @@ export function runControls(panel, board, operation, project, signal, single) {
     (config.emulator ? '，必要时在 ' + config.emulator + ' 构建安装并复测' : '') :
     '已检查宿主队列，允许本次独立工作区修复，合并时逐单审批')
   const selected = new Set()
-  const list = element('div', 'rb-form rb-dispatch')
+  const list = element('div', 'fx-repair-form fx-repair-dispatch')
   const count = element('strong')
   const picks = []
   const search = element('input')
@@ -553,7 +562,7 @@ export function runControls(panel, board, operation, project, signal, single) {
   search.hidden = picks.length < 2
   list.append(empty)
   if (!picks.length) list.append(element('small', '', '没有符合调度设置的待处理单，请同步或调整范围。'))
-  if (config.mediaNotice) view.body.append(element('strong', 'rb-message', config.mediaNotice))
+  if (config.mediaNotice) view.body.append(element('strong', 'fx-repair-message', config.mediaNotice))
   view.body.append(element('small', '', [config.assignee, config.status, config.titleContains, '最多并发 ' + config.concurrency,
     config.design ? '按需读取设计' : '未授权设计导出', config.media && !config.mediaNotice && '截图与授权视频逐帧发至 Codex',
     config.stopRepeats && '重复失败中断', config.cleanup && '中断清理'].filter(Boolean).join(' · ')), count, search, list, upload, share, check)

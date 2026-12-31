@@ -32,14 +32,14 @@ export function laneView(content, storage, detail) {
 
   function draw(items, view, filter, by, card, render) {
     const scroll = new Map([...content.children].map(col => [col.dataset.stage, col.scrollTop]))
-    const listScroll = content.classList.contains('rb-list') ? content.scrollTop : 0
+    const listScroll = content.classList.contains('fx-repair-list') ? content.scrollTop : 0
     const horizontal = content.scrollLeft
     content.replaceChildren()
-    content.className = view === 'board' ? 'rb-board' : 'rb-list'
+    content.className = view === 'board' ? 'fx-repair-board' : 'fx-repair-list'
     function groups(parent, values, tight) {
       for (const [name, group] of groupCards(values, by)) {
         if (name) {
-          const label = element('div', 'rb-group', name)
+          const label = element('div', 'fx-repair-group', name)
           label.append(element('small', '', group.length))
           parent.append(label)
         }
@@ -69,7 +69,7 @@ export function laneView(content, storage, detail) {
     }
     for (const [id, [label, tone]] of Object.entries(stages)) {
       if (filter && id !== filter) continue
-      const column = element('section', 'rb-column')
+      const column = element('section', 'fx-repair-column')
       column.dataset.stage = id
       column.style.setProperty('--stage', 'var(--fx-' + tone + ')')
       const group = items.filter(item => columnFor(item) === id)
@@ -85,7 +85,7 @@ export function laneView(content, storage, detail) {
       heading.append(fold, element('small', '', group.length))
       column.append(heading)
       content.append(column)
-      if (collapsed) { column.classList.add('rb-folded'); continue }
+      if (collapsed) { column.classList.add('fx-repair-folded'); continue }
       heading.append(density)
       column.ondragover = event => {
         if (dragging && dropAction(dragging, id)) {
@@ -101,7 +101,7 @@ export function laneView(content, storage, detail) {
         if (move) detail(item, move)
       }
       groups(column, group, tight)
-      if (!group.length) column.append(element('div', 'rb-empty', '暂无工单'))
+      if (!group.length) column.append(element('div', 'fx-repair-empty', '暂无工单'))
       column.scrollTop = scroll.get(id) || 0
     }
     content.scrollLeft = horizontal

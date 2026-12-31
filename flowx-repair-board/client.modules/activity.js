@@ -170,7 +170,7 @@ export function renderSummary(node, items, focus) {
   node.replaceChildren()
   for (const [id, label, group, tone] of choices) {
     const pick = button(label, () => focus(id))
-    pick.className = 'rb-metric'
+    pick.className = 'fx-repair-metric'
     pick.style.setProperty('--marker', 'var(--fx-' + tone + ')')
     pick.append(element('strong', '', group.length))
     node.append(pick)
@@ -180,11 +180,11 @@ export function renderSummary(node, items, focus) {
 export function planBadge(item, compact) {
   const plan = item.plan
   const strip = row()
-  strip.classList.add('rb-tags')
-  if (plan?.pinned) strip.append(element('span', 'rb-badge', '置顶'))
-  if (plan && plan.priority !== 'normal') strip.append(element('span', plan.priority === 'urgent' ? 'rb-hot' : 'rb-badge',
+  strip.classList.add('fx-repair-tags')
+  if (plan?.pinned) strip.append(element('span', 'fx-repair-badge', '置顶'))
+  if (plan && plan.priority !== 'normal') strip.append(element('span', plan.priority === 'urgent' ? 'fx-repair-hot' : 'fx-repair-badge',
     plan.priority === 'urgent' ? '紧急' : '低优先级'))
-  for (const tag of plan?.tags || []) strip.append(element('span', 'rb-tag', tag))
+  for (const tag of plan?.tags || []) strip.append(element('span', 'fx-repair-tag', tag))
   if (plan?.steps.length) {
     const done = plan.steps.filter(step => step.done).length
     strip.append(element('small', '', '检查 ' + done + '/' + plan.steps.length))
@@ -200,17 +200,17 @@ export function planBadge(item, compact) {
 }
 
 export function decorateCard(node, item, compact, open, supported) {
-  if (compact) node.classList.add('rb-tight')
+  if (compact) node.classList.add('fx-repair-tight')
   const meta = node.firstChild
   const details = meta.nextSibling
   const plan = planBadge(item, compact)
   if (plan.childElementCount) details.prepend(plan)
-  if (item.plan?.memo && !compact) details.append(element('small', 'rb-excerpt', item.plan.memo))
-  if (item.entered) meta.firstElementChild?.after(element('small', 'rb-date', when(item.entered)))
+  if (item.plan?.memo && !compact) details.append(element('small', 'fx-repair-excerpt', item.plan.memo))
+  if (item.entered) meta.firstElementChild?.after(element('small', 'fx-repair-date', when(item.entered)))
   const footer = node.lastChild
   if (item.agent?.open || item.agent?.uncertain) {
     node.dataset.agent = item.agent.uncertain ? 'failed' : item.agent.waiting ? 'waiting' : 'active'
-    meta.append(element('small', 'rb-message', item.agent.title))
+    meta.append(element('small', 'fx-repair-message', item.agent.title))
   }
   if (supported && nextAction(item) !== 'agent') {
     const control = button(item.agent?.title || 'Agent', () => open(item, 'agent'), 'fx-btn-ghost')
@@ -223,7 +223,7 @@ export function decorateCard(node, item, compact, open, supported) {
   if (!item.pending && !item.archived && ['pending', 'attention', 'repair'].includes(item.stage)) {
     footer.append(button('计划', () => open(item, 'plan'), 'fx-btn-ghost'))
   }
-  if (item.agent?.merged && !compact) details.append(element('code', 'rb-note', '近期合并 · ' + item.agent.merged))
+  if (item.agent?.merged && !compact) details.append(element('code', 'fx-repair-note', '近期合并 · ' + item.agent.merged))
 }
 
 export function groupCards(items, by) {

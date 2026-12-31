@@ -4,6 +4,14 @@ import { element, button, row, stages, when, ownersOf, tapdLink, ticket } from '
 import { decisions } from './review.js'
 
 const pages = ['待我处理', '全部工单', '运行队列', '人工接管', '交付管理', '复盘中心', '设置']
+const emptyStates = [
+  ['暂无待处理工单', '需要你审阅、确认或验收的工单会显示在这里。'],
+  ['暂无工单', '当前项目还没有可查看的工单。'],
+  ['运行队列为空', '启动修复后，可以在这里查看任务进度和等待确认的操作。'],
+  ['暂无接管任务', '需要人工介入和已接管的工单会显示在这里。'],
+  ['暂无交付记录', '认可修复结果后，可以在这里安排集成、验收和提测。'],
+  ['暂无复盘记录', '审阅、退回或处理异常后，可以在这里回顾处理过程。'],
+]
 const paths=['M3 14l4-10h10l4 10v6H3z M3 14h5l2 3h4l2-3h5','M4 5h16M4 12h16M4 19h16','M2 12h5l3-8 4 16 3-8h5','M4 20v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2 M8 7a4 4 0 1 1 8 0a4 4 0 1 1-8 0','M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10','M4 4v16h16 M8 15v-4 M13 15V6 M18 15V9']
 paths.push('M4 6h16M4 12h16M4 18h16M8 4v4M16 10v4M10 16v4')
 
@@ -39,9 +47,9 @@ export function reviewStatus(item) {
 
 // 区分本地审阅状态与远端状态，列表和详情使用相同语义。
 function stateBadge(status) {
-  const badge = element('span', 'rb-state', status)
-  if (['待核实', '需接管', '等待确认', '已接管'].includes(status)) badge.classList.add('rb-message')
-  if (['已认可', '人工完成', '本地已验证', '已提测'].includes(status)) badge.classList.add('rb-ok')
+  const badge = element('span', 'fx-repair-state', status)
+  if (['待核实', '需接管', '等待确认', '已接管'].includes(status)) badge.classList.add('fx-repair-message')
+  if (['已认可', '人工完成', '本地已验证', '已提测'].includes(status)) badge.classList.add('fx-repair-ok')
   return badge
 }
 
@@ -78,63 +86,71 @@ export function summarizeBatch(recent) {
 const homePage = -1
 
 // 保留可聚焦的按钮和滚动容器。轮询只更新状态、文案及动作，不重建整个首页。
-function homeView(go, popups, sync, refresh, enterDemo, focusCatalog) {
-  const root = element('div', 'rb-home')
-  const content = element('div', 'rb-overview')
-  const intro = element('div', 'rb-intro')
-  const title = element('h2', '', '用 AI 修复 TAPD 缺陷')
-  const description = element('p', '', '选择工单，交给 Codex 修改代码。你负责审阅改动、验收结果，最后按版本提测。')
+function homeView(go, popups, sync, enterDemo, focusCatalog) {
+  const root = element('div', 'fx-repair-home')
+  const content = element('div', 'fx-repair-overview')
+  const intro = element('div', 'fx-repair-intro')
+  const title = element('h2', '', 'TAPD 缺陷修复')
+  const description = element('ol', 'fx-repair-flow')
+  for (const step of ['选择工单', 'Codex 修复', '人工审阅与验收', '按版本提测']) {
+    description.append(element('li', '', step))
+  }
   intro.append(title, description)
-  const metrics = element('div', 'rb-numbers')
+  const metrics = element('div', 'fx-repair-numbers')
   const counters = ['全部工单', '执行中', '待审阅', '待提测'].map((name, index) => {
     const pick = button('')
-    pick.className = 'rb-number'
+    pick.className = 'fx-repair-number'
     pick.append(icon(paths[[1, 2, 0, 4][index]]), element('span', '', name), element('strong'))
     metrics.append(pick)
     return pick
   })
-  const next = element('div', 'rb-next')
-  const prompt = element('div', 'rb-grow')
+  const next = element('div', 'fx-repair-next')
+  const prompt = element('div', 'fx-repair-grow')
   const heading = element('h3')
   const reason = element('p')
   const primary = button('', undefined, 'fx-btn-primary')
   prompt.append(heading, reason)
   next.append(prompt, primary)
-  const grid = element('div', 'rb-home-grid')
+  const grid = element('div', 'fx-repair-home-grid')
   const setup = element('section')
   const methods = element('section')
-  setup.append(element('h3', '', '项目准备'))
+  const setupProgress = element('small')
+  const setupTitle = element('h3', '', '项目准备')
+  setupTitle.append(setupProgress)
+  setup.append(setupTitle)
   methods.append(element('h3', '', '选择修复方式'))
   grid.append(setup, methods)
-  content.append(intro, metrics, next, grid)
+  content.append(intro, next, metrics, grid)
   root.append(content)
   function entry(parent, marker, label) {
-    const line = element('div', 'rb-home-row')
-    const text = element('div', 'rb-grow')
+    const line = element('div', 'fx-repair-home-row')
+    const text = element('div', 'fx-repair-grow')
     const note = element('small')
-    const action = button('')
+    const action = button('', undefined, 'fx-btn-ghost')
     text.append(element('strong', '', label), note)
     line.append(marker, text, action)
     parent.append(line)
     return (detail, caption, click, done) => {
       note.textContent = detail
-      action.textContent = caption
-      action.onclick = click
+      action.hidden = !click
+      action.textContent = caption || ''
+      action.onclick = click || null
       if (done !== undefined) {
         marker.textContent = done ? '✓' : marker.dataset.step
-        marker.classList.toggle('rb-done', done)
+        marker.classList.toggle('fx-repair-done', done)
         marker.setAttribute('aria-label', done ? '已完成' : '待完成')
       }
     }
   }
   const steps = ['连接 TAPD', '同步缺陷', '代码项目与处理人', 'AI 调度范围'].map((label, index) => {
-    const marker = element('span', 'rb-step')
+    const marker = element('span', 'fx-repair-step')
     marker.dataset.step = String(index + 1)
     return entry(setup, marker, label)
   })
-  const modes = ['单个修复', '批量修复', '自动修复', '体验演示'].map((label, index) =>
-    entry(methods, icon(paths[[3, 1, 2, 4][index]]), label))
-  modes[3]('用示例工单走一遍流程，不影响真实项目。', '进入演示', enterDemo)
+  const modes = ['单个修复', '批量修复', '自动修复'].map((label, index) =>
+    entry(methods, icon(paths[[3, 1, 2][index]]), label))
+  const methodHint = element('small', 'fx-repair-method-hint')
+  methods.append(methodHint)
   function suggest(title, detail, caption, click) {
     heading.textContent = title
     reason.textContent = detail
@@ -169,30 +185,32 @@ function homeView(go, popups, sync, refresh, enterDemo, focusCatalog) {
     const all = () => catalog('all')
     const inspect = () => go(0, groups[0][0]?.id)
     const deliver = () => go(4, verified[0]?.id)
-    const configure = connected ? schedule : project
     const start = single => popups.control(single ? { ...board, automation: { ...config, limit: 1 } } : board, 'start')
     const available = ready && !config.running && eligible.length > 0
-    const fallback = config.running ? queue : !synced ? synchronize : configure
-    const fallbackLabel = config.running ? '查看队列' : !synced ? '同步 TAPD' : !connected ? '项目设置' : !ready ? '调度设置' : '调整范围'
     const counts = [board.items.length, running.length, review.length, verified.length]
     const destinations = [all, () => go(2, running[0]?.id), () => go(0, review[0]?.id), deliver]
     counters.forEach((pick, index) => {
       pick.lastChild.textContent = counts[index]
       pick.onclick = destinations[index]
     })
-    steps[0](projectName, '重新连接', () => refresh.click(), true)
+    setupProgress.textContent = '已完成 ' + [true, synced, connected, ready].filter(Boolean).length + ' / ' + steps.length
+    steps[0](projectName, '', null, true)
     steps[1](board.syncing ? '正在同步…' : board.syncedAt ? '上次同步 ' + when(board.syncedAt) : '从 TAPD 读取已有缺陷', '同步 TAPD', synchronize, synced)
     steps[2](connected ? '已选择代码项目 · ' + owner : !config.local ? '选择要修改的本地仓库和默认处理人' : '请选择具体处理人', '项目设置', project, connected)
-    steps[3](ready ? config.status + (config.titleContains ? ' · 标题包含「' + config.titleContains + '」' : ' · 不限标题') : '选择工单状态，保存时自动匹配工作流', ready ? '运行前检查' : connected ? '调度设置' : '先选项目', ready ? preflight : configure, ready)
-    modes[0]('先选一张工单，确认后再执行。', available ? '选择一张' : fallbackLabel, available ? () => start(true) : fallback)
-    modes[1](ready ? '每批最多 ' + config.limit + ' 张，最多同时处理 ' + config.concurrency + ' 张。' : '勾选多张工单，按设置的并发数处理。', available ? '批量选择' : fallbackLabel, available ? () => start(false) : fallback)
+    steps[3](ready ? config.status + (config.titleContains ? ' · 标题包含「' + config.titleContains + '」' : ' · 不限标题') : '选择工单状态，保存时自动匹配工作流', ready ? '运行前检查' : '调度设置', ready ? preflight : connected ? schedule : null, ready)
+    // 未就绪时只提示一次前置条件，避免多个选单入口指向同一设置。
+    modes[0]('选择一张工单，确认范围后启动。', '选择一张', available ? () => start(true) : null)
+    modes[1](ready ? '每批最多 ' + config.limit + ' 张，最多同时处理 ' + config.concurrency + ' 张。' : '勾选多张工单，按设置的并发数处理。', '批量选择', available ? () => start(false) : null)
+    methodHint.textContent = config.running ? '当前批次运行中，结束后可继续选单。' :
+      !synced || !ready ? '完成项目准备后，即可手动选单。无需开启自动接单。' :
+      available ? '可手选 ' + eligible.length + ' 张工单，确认授权后才会执行。' : '没有可手选的工单，请同步缺陷或调整调度范围。'
     const auto = () => popups.scheduling(board, {
       key: 'enabled', title: '自动接单', help: '开启后仍需工作流触发。保存前请核对项目、处理人和调度范围。',
     })
     const intake = !config.enabled ? '配置定时任务和连续接单，候选结果统一审阅。' :
       config.nextRun ? '下次接单（本机时间）' + when(config.nextRun) :
       config.schedule && !config.scheduled ? '定时未启用，请检查调度设置。' : '已允许自动接单，可在运行队列查看进度。'
-    modes[2](intake, connected ? '配置自动化' : '先选项目', connected ? auto : project)
+    modes[2](intake, '配置自动化', connected ? auto : null)
     // 有未决结果时优先交给用户确认，避免提示重复执行或把正常结束误报为通过。
     const first = groups[0][0]
     const last = config.last
@@ -210,7 +228,7 @@ function homeView(go, popups, sync, refresh, enterDemo, focusCatalog) {
     else if (!connected) suggest('设置修复项目', !config.local ? '选择本地代码仓库和默认处理人，确定在哪个项目修复谁的工单。' : '已选择代码项目。请指定一位默认处理人，确定要修复谁的工单。', '设置项目', project)
     else if (!ready) suggest('设置 AI 调度范围', '选择工单状态，保存时自动准备工作流。手选工单无需开启自动接单。', '设置调度范围', schedule)
     else if (last?.failed || last?.paused) suggest('上批任务已中断或暂停', last.reason || '请核对调度配置和任务记录。', '运行前检查', preflight)
-    else if (available) suggest('开始修复 Bug', '有 ' + eligible.length + ' 张工单符合手选条件。建议先选一张试运行，确认后才会启动。', '选择工单', () => start(true))
+    else if (available) suggest('开始修复', '有 ' + eligible.length + ' 张工单符合手选条件。建议先选一张试运行，确认后才会启动。', '选择工单', () => start(true))
     else if (last?.ended) suggest('最近一批已结束', '共记录 ' + last.rows.length + ' 张工单，当前没有符合手选条件的工单。', '查看复盘', () => go(5))
     else suggest('暂无符合范围的工单', '可同步最新缺陷，或检查处理人、远端状态和标题关键词。', '调整调度范围', schedule)
   }
@@ -219,45 +237,51 @@ function homeView(go, popups, sync, refresh, enterDemo, focusCatalog) {
 
 // 列表和正文分别滚动，切换窄屏或收到队列更新时保留当前选择。
 export function reviewDesk({ node, catalog, side, projects, feedback, sync, refresh, queue, popups, modal, render, signal, active, stamp, batches, enterDemo, focusCatalog, demo = false }) {
-  const shell = element('div', 'rb-shell')
-  const nav = element('nav', 'rb-rail')
+  const shell = element('div', 'fx-repair-shell')
+  const nav = element('nav', 'fx-repair-rail')
+  nav.setAttribute('aria-label', '修复看板')
   const brand = element('h1')
   brand.append(icon(paths[0]), element('span', '', '修复看板'))
-  const menu = element('div', 'rb-menu')
-  const main = element('div', 'rb-main')
-  const split = element('div', 'rb-split')
-  const aside = element('div', 'rb-inbox')
-  const top = element('div', 'rb-toolbar')
+  const menu = element('div', 'fx-repair-menu')
+  const main = element('div', 'fx-repair-main')
+  const split = element('div', 'fx-repair-split')
+  const aside = element('div', 'fx-repair-inbox')
+  const top = element('div', 'fx-repair-toolbar')
   const heading = element('h2')
   const subtitle = element('small')
-  const reportLine = element('small', 'rb-report')
+  const reportLine = element('small', 'fx-repair-report')
   const search = element('input')
   search.type = 'search'
   search.placeholder = '搜索标题、编号或提交'
   search.setAttribute('aria-label', search.placeholder)
-  const list = element('div', 'rb-entries')
-  const detail = element('div', 'rb-reading')
-  const options = element('div', 'rb-options')
+  const list = element('div', 'fx-repair-entries')
+  const detail = element('div', 'fx-repair-reading')
+  const options = element('div', 'fx-repair-options')
   const actions = row()
-  const footer = element('div', 'rb-rail-end')
+  const footer = element('div', 'fx-repair-rail-end')
   footer.append(active)
   if (!demo) footer.append(refresh)
-  if (enterDemo) footer.append(button('进入演示', enterDemo, 'fx-btn-ghost'))
+  if (enterDemo) {
+    const demoAction = button('进入演示', enterDemo, 'fx-repair-demo-action')
+    demoAction.prepend(icon('M6 4l13 8-13 8z'))
+    demoAction.title = '使用示例工单体验修复流程，不影响真实项目'
+    footer.append(demoAction)
+  }
   const bar = row(brand)
-  bar.classList.add('rb-bar')
+  bar.classList.add('fx-repair-bar')
   if (!demo) bar.append(projects)
   bar.append(footer)
   nav.append(bar, menu)
-  const context = element('div', 'rb-grow')
+  const context = element('div', 'fx-repair-grow')
   context.append(heading, subtitle)
   top.append(context, search, actions, reportLine)
   aside.append(list)
   split.append(aside, detail)
-  feedback.classList.add('rb-alert')
-  const home = demo ? null : homeView(go, popups, sync, refresh, enterDemo, focusCatalog)
+  feedback.classList.add('fx-repair-alert')
+  const home = demo ? null : homeView(go, popups, sync, enterDemo, focusCatalog)
   const startPage = home ? homePage : 0
   const overview = button('', () => { if (page !== homePage) go(homePage) })
-  overview.className = 'rb-nav'
+  overview.className = 'fx-repair-nav'
   overview.append(icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'), element('span', '', '工作台'))
   if (home) menu.append(overview)
   main.append(feedback, top, split, catalog, options)
@@ -275,10 +299,10 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
   const buttons = pages.map((label, index) => {
     const pick = button('', () => {
       if (page !== index || inspecting) return go(index)
-      const back = detail.querySelector('.rb-back')
+      const back = detail.querySelector('.fx-repair-back')
       if (back?.getClientRects().length) back.click()
     })
-    pick.className = 'rb-nav'
+    pick.className = 'fx-repair-nav'
     pick.title = label
     pick.setAttribute('aria-label', label)
     pick.append(icon(paths[index]), element('span', '', label), element('small'))
@@ -291,7 +315,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     page = index
     position = tab = 0
     search.value = ''
-    split.classList.remove('rb-open')
+    split.classList.remove('fx-repair-open')
     listOffset = list.scrollTop = 0
     render()
     if (focusId && !split.hidden) {
@@ -307,17 +331,17 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     position = index
     tab = 0
     if (list.getClientRects().length) listOffset = list.scrollTop
-    split.classList.add('rb-open')
+    split.classList.add('fx-repair-open')
     render()
     list.children[index]?.scrollIntoView({ block: 'nearest' })
-    const back = detail.querySelector('.rb-back')
+    const back = detail.querySelector('.fx-repair-back')
     if (back?.getClientRects().length) back.focus({ preventScroll: true })
     else list.children[index]?.focus({ preventScroll: true })
   }
   search.oninput = () => {
     position = list.scrollTop = 0
     selected = undefined
-    split.classList.remove('rb-open')
+    split.classList.remove('fx-repair-open')
     render()
   }
   document.addEventListener('keydown', event => {
@@ -325,8 +349,8 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
         event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
         event.target.closest('input,textarea,select,[contenteditable]') ||
         (!node.contains(event.target) && event.target !== document.body)) return
-    if (event.key === 'Escape' && split.classList.contains('rb-open')) {
-      const back = detail.querySelector('.rb-back')
+    if (event.key === 'Escape' && split.classList.contains('fx-repair-open')) {
+      const back = detail.querySelector('.fx-repair-back')
       if (back?.getClientRects().length) back.click()
     }
     if (event.key === 'j' || event.key === 'k') {
@@ -341,7 +365,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     previous = id
     detail.replaceChildren()
     if (!item) {
-      split.classList.remove('rb-open')
+      split.classList.remove('fx-repair-open')
       return
     }
     const { review, agent, candidate, result } = item
@@ -350,17 +374,17 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     const open = (initial = '') => popups.detail(item, initial)
     const back = button('‹ 返回列表', () => {
       if (inspecting) return go(1)
-      split.classList.remove('rb-open')
+      split.classList.remove('fx-repair-open')
       list.scrollTop = listOffset
       list.children[position]?.focus({ preventScroll: true })
-    }, 'rb-back fx-btn-ghost')
+    }, 'fx-repair-back fx-btn-ghost')
     const header = element('header')
-    if (inspecting) back.classList.remove('rb-back')
-    header.append(back, element('small', 'rb-grow', pages[page] + '  /  #' + item.id), demo ? element('small', '', '演示工单') : tapdLink(project, item.id),
+    if (inspecting) back.classList.remove('fx-repair-back')
+    header.append(back, element('small', 'fx-repair-grow', pages[page] + '  /  #' + item.id), demo ? element('small', '', '演示工单') : tapdLink(project, item.id),
       button('工单详情', () => open(), 'fx-btn-ghost'))
     const body = element('article')
-    const tabs = element('div', 'rb-tabs')
-    const content = element('div', 'rb-prose')
+    const tabs = element('div', 'fx-repair-tabs')
+    const content = element('div', 'fx-repair-prose')
     const controls = element('footer')
     const begin = (kind, primary = false, label = decisions[kind]) => button(label, () => popups.review(item, kind), primary ? 'fx-btn-primary' : '')
     body.append(row(stateBadge(status), element('small', '', 'TAPD · ' + (item.status || '状态未知'))), element('h2', '', item.title || '未命名缺陷'),
@@ -371,7 +395,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
         if (tab === index) return
         tab = index
         render()
-        const current = detail.querySelectorAll('.rb-tabs button')[index]
+        const current = detail.querySelectorAll('.fx-repair-tabs button')[index]
         current?.focus({ preventScroll: true })
         current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       }, 'fx-btn-ghost')
@@ -546,7 +570,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
       tab = position = 0
       selected = undefined
       search.value = ''
-      split.classList.remove('rb-open')
+      split.classList.remove('fx-repair-open')
     }
     projects.title = projects.selectedOptions[0]?.text || ''
     const owner = inspecting || page === 2 ? undefined : board.settings.assignee
@@ -569,7 +593,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     ]
     buttons.forEach((control, index) => {
       control.setAttribute('aria-pressed', String(index === page))
-      control.lastChild.textContent = groups[index]?.length ?? ''
+      control.lastChild.textContent = groups[index]?.length || ''
     })
     catalog.hidden = demo || page !== 1
     options.hidden = page !== 6
@@ -580,7 +604,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     }
     top.hidden = split.hidden = page === homePage || !catalog.hidden || !options.hidden
     if (split.hidden) {
-      if (page === 1) catalog.querySelector('.rb-catalog-actions').append(queue, batches, sync)
+      if (page === 1) catalog.querySelector('.fx-repair-catalog-actions').append(queue, batches, sync)
       return
     }
     actions.replaceChildren()
@@ -600,9 +624,9 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     heading.textContent = inspecting ? '工单审阅' : pages[page]
     const query = search.value.toLowerCase().trim()
     shown = groups[page].filter(item => [item.id, item.title, item.commit, item.review?.commit, item.lesson?.text, reviewStatus(item)].join(' ').toLowerCase().includes(query))
-    const summary = page === 0 ? groups[0].filter(item => reviewStatus(item) === '待审阅').length + ' 待审阅' :
+    const summary = !shown.length ? '' : page === 0 ? groups[0].filter(item => reviewStatus(item) === '待审阅').length + ' 待审阅' :
       page === 5 ? groups[5].filter(item => activeLesson(item.lesson)).length + ' 条已启用经验' : 'J / K 切换工单'
-    subtitle.textContent = [shown.length + ' 张', summary, owner === '@unassigned' ? '未指派' : owner, board.syncedAt ? when(board.syncedAt) : '尚未同步'].filter(Boolean).join(' · ')
+    subtitle.textContent = [shown.length + ' 张', summary, owner === '@unassigned' ? '未指派' : owner, board.syncedAt ? '上次同步 ' + when(board.syncedAt) : '尚未同步'].filter(Boolean).join(' · ')
     reportLine.hidden = true
     if (page === 2) {
       const recent = config.last
@@ -637,9 +661,9 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     const fragment = document.createDocumentFragment()
     shown.forEach((item, index) => {
       const entry = button('', () => choose(index))
-      entry.className = 'rb-entry'
+      entry.className = 'fx-repair-entry'
       entry.setAttribute('aria-pressed', String(selected === item.id))
-      entry.append(row(element('small', 'rb-grow', '#' + item.id), stateBadge(reviewStatus(item))),
+      entry.append(row(element('small', 'fx-repair-grow', '#' + item.id), stateBadge(reviewStatus(item))),
         element('strong', '', item.title || '未命名缺陷'),
         element('small', '', [item.agent?.repeated && '重复失败', page === 5 && item.lessonFeedback?.failed.length > 0 && '经验待复核',
           item.agent?.title || (item.report?.verification ? '设备复测' : item.report?.designSeconds != null || item.report?.timings?.design ? '设计对照' :
@@ -649,19 +673,18 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
       fragment.append(entry)
     })
     // 空列表只显示一个入口，搜索无结果时保留当前页和项目。
-    split.classList.toggle('rb-blank', !shown.length)
+    split.classList.toggle('fx-repair-blank', !shown.length)
     if (!shown.length) {
-      const empty = element('div', 'rb-empty')
-      empty.append(icon(paths[page]), element('h2', '', query ? '没有匹配的工单' : '当前列表为空'))
+      const empty = element('div', 'fx-repair-empty')
+      const [title, hint] = emptyStates[page]
+      empty.append(icon(paths[page]), element('h2', '', query ? '没有匹配的工单' : title),
+        element('p', '', query ? '试试其他关键词，或清除筛选查看当前列表。' : hint))
       if (query) empty.append(button('清除筛选', () => {
         search.value = ''
         search.dispatchEvent(new Event('input'))
         search.focus({ preventScroll: true })
       }))
-      else if (page !== 1) {
-        empty.append(element('p', '', '可在全部工单查看目录、制定修复计划或手动分配任务。'),
-          button('查看全部工单', () => go(1)))
-      }
+      else if (page !== 1) empty.append(button('查看全部工单', () => { go(1); focusCatalog?.('all') }))
       fragment.append(empty)
     }
     list.replaceChildren(fragment)
@@ -674,7 +697,7 @@ export function reviewDesk({ node, catalog, side, projects, feedback, sync, refr
     inspecting = selected = item.id
     page = tab = position = 0
     search.value = ''
-    split.classList.add('rb-open')
+    split.classList.add('fx-repair-open')
     render()
   }, reset(showHelp = false) {
     inspecting = undefined

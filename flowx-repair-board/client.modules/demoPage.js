@@ -9,9 +9,9 @@ import { deskStyles } from './deskStyle.js'
 
 // 只提供内存请求和无任务的观察器。调度、分发、清理等直连宿主的操作不暴露给演示页面。
 export function demoPage(exit) {
-  const node = element('section', 'rb-page rb-demo')
+  const node = element('section', 'fx-repair-page fx-repair-demo')
   const lifetime = new AbortController()
-  const modal = element('dialog', 'rb-modal')
+  const modal = element('dialog', 'fx-repair-modal')
   const feedback = element('div')
   feedback.setAttribute('role', 'status')
   const projects = choice('演示项目', [['demo','示例项目']], 'demo')
@@ -43,13 +43,13 @@ export function demoPage(exit) {
         // 状态切换后原工单可能已离开目标页，从全部工单仍可查看。
         desk.go(page, id, true)
       })
-      view.body.append(row(element('small', done ? 'rb-ok' : '', done ? '已体验' : '待体验'), jump, element('span', 'rb-grow', tip)))
+      view.body.append(row(element('small', done ? 'fx-repair-ok' : '', done ? '已体验' : '待体验'), jump, element('span', 'fx-repair-grow', tip)))
     }
   })
-  const banner = row(element('strong', '', '演示模式'), element('small', 'rb-grow', '仅当前窗口 · 所有操作均为模拟，退出即清空'),
+  const banner = row(element('strong', '', '演示模式'), element('small', 'fx-repair-grow', '仅当前窗口 · 所有操作均为模拟，退出即清空'),
     guide, step, button('重置样例', reset), button('退出演示', exit, 'fx-btn-ghost'))
   guide.classList.add('fx-btn-primary')
-  banner.classList.add('rb-demo-bar')
+  banner.classList.add('fx-repair-demo-bar')
   node.append(element('style', '', styles + deskStyles), banner, modal)
   function render(message) {
     if (typeof message === 'string') feedback.textContent = message
@@ -67,7 +67,7 @@ export function demoPage(exit) {
   function detail(item, initial) {
     const view = forms.panel(ticket(item))
     const materials = issueMaterials(item.description)
-    if (materials.notice) view.body.append(element('p', '', materials.text), element('small', 'rb-message', materials.notice))
+    if (materials.notice) view.body.append(element('p', '', materials.text), element('small', 'fx-repair-message', materials.notice))
     view.body.append(element('p', '', item.report?.memo || item.preparation?.reason || '请在运行队列查看模拟任务。'))
     if (initial === 'agent') view.body.append(element('small', '', '这里展示模拟执行记录，不启动真实会话。'))
     if (item.preparation?.phase === 'device' && !session.board.automation.last?.paused) {
@@ -87,7 +87,7 @@ export function demoPage(exit) {
       view.body.append(field('测试打回原因（模拟打回时必填）', reason))
       view.action('模拟测试打回', () => view.saved('reject', { card: reference(item), memo: reason.value }, '已记录测试反馈，工单可手动重修。'), 'fx-btn-ghost')
     }
-    if (item.rejection) view.body.append(element('p', 'rb-message', '上次测试打回 · ' + item.rejection))
+    if (item.rejection) view.body.append(element('p', 'fx-repair-message', '上次测试打回 · ' + item.rejection))
     if (item.handling?.reuse) view.action('停止引用这条处置建议', () =>
       view.saved('disableHandling', { card: reference(item) }, '已停止引用模拟处置建议'))
     reviewHistory(view.body, item)

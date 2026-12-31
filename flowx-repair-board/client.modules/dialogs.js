@@ -47,7 +47,7 @@ function history(form, card, disable) {
     if (event.checklist?.length) line.append(element('small', '', '已核对 · ' + event.checklist.join('、')))
     if (event.commit) line.append(element('code', '', event.commit))
     if (event.testFailed) {
-      line.append(element('strong', 'rb-message', '测试打回'))
+      line.append(element('strong', 'fx-repair-message', '测试打回'))
       if (event.lessonRefs?.length) line.append(element('small', '', '本次送验关联经验 · ' + event.lessonRefs.map(ref => '#' + ref.id).join('、')))
     }
     if (event.batch) line.append(element('small', '', '批次 · ' + event.batch.slice(0, 8)))
@@ -62,7 +62,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
   function cleanup() {
     unmount?.()
     unmount = undefined
-    dialog.classList.remove('rb-inspector')
+    dialog.classList.remove('fx-repair-inspector')
   }
   dialog.onclose = () => { if (!dialog.open) { cleanup(); dialog.replaceChildren() } }
   dialog.oncancel = event => { if (locked) event.preventDefault() }
@@ -72,11 +72,11 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
     cleanup()
     const form = element('form')
     form.onsubmit = event => event.preventDefault()
-    const alert = element('div', 'rb-error')
+    const alert = element('div', 'fx-repair-error')
     alert.setAttribute('role', 'alert')
     const close = button('关闭', () => dialog.close())
-    const heading = row(element('h2', 'rb-grow', title), close)
-    const body = element('div', 'rb-form')
+    const heading = row(element('h2', 'fx-repair-grow', title), close)
+    const body = element('div', 'fx-repair-form')
     const footer = element('footer')
     form.append(heading, body, alert, footer)
     dialog.replaceChildren(form)
@@ -137,14 +137,14 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
 
   // 只展示当前目录中的缺陷。搜索不访问 TAPD，选中后才读取该单可直达的提测目标。
   function targetPicker(items, target) {
-    const advanced = element('details', 'rb-advanced')
-    const picker = element('details', 'rb-picker')
+    const advanced = element('details', 'fx-repair-advanced')
+    const picker = element('details', 'fx-repair-picker')
     const label = element('summary', '', '选择参考缺陷')
     const search = element('input')
     search.type = 'search'
     search.placeholder = '搜索编号或标题'
     search.setAttribute('aria-label', search.placeholder)
-    const results = element('div', 'rb-results')
+    const results = element('div', 'fx-repair-results')
     const message = element('small', '', '选择一张提测前的缺陷查询可达状态，不会修改工单。')
     message.setAttribute('role', 'status')
     const choices = items.filter(item => !item.missing)
@@ -179,7 +179,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
       const fragment = document.createDocumentFragment()
       for (const item of matches.slice(0, 80)) {
         const pick = button(ticket(item), () => select(item))
-        pick.className = 'rb-result'
+        pick.className = 'fx-repair-result'
         pick.append(element('small', '', item.status || ''))
         fragment.append(pick)
       }
@@ -233,8 +233,8 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
     const view = panel('项目设置')
     const { body, action, saved, returnLink } = view
     if (guide?.back) returnLink(guide.back)
-    if (guide?.key) body.append(element('small', 'rb-guide', '继续「' + guide.title + '」前，请先选好代码项目和具体处理人。'))
-    body.classList.add('rb-settings')
+    if (guide?.key) body.append(element('small', 'fx-repair-guide', '继续「' + guide.title + '」前，请先选好代码项目和具体处理人。'))
+    body.classList.add('fx-repair-settings')
     const key = project()
     const picker = projectChoice(view, board, key, signal)
     const repo = picker.select
@@ -243,7 +243,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
     const owner = choice('默认处理人', [['', '全部处理人'], ['@unassigned', '未指派'],
       ...[...names].sort().map(name => [name, name])], config.assignee || '')
     const allow = checkbox('允许工作流按默认处理人预留工单', config.allowPreparation === true)
-    allow.classList.add('rb-reserve')
+    allow.classList.add('fx-repair-reserve')
     allow.firstChild.setAttribute('role', 'switch')
     function updateOwner() {
       allow.firstChild.disabled = !owner.value || owner.value === '@unassigned'
@@ -303,7 +303,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
     const repeatField = field('再次输入原提测版本', repeat)
     repeatField.hidden = true
     outcome.onchange = () => { repeatField.hidden = outcome.value !== 'mine' }
-    view.body.append(element('strong', 'rb-message', '待核实 · ' + when(at) + ' · ' + release + ' → ' + destination.to),
+    view.body.append(element('strong', 'fx-repair-message', '待核实 · ' + when(at) + ' · ' + release + ' → ' + destination.to),
       element('span', '', reached ? '已到达目标，仍需核对版本归属。' : '远端未处于目标状态，请先核对 TAPD 历史。'),
       field('核实结论', outcome), repeatField, field('核对依据（必填）', memo), check)
     view.action('保存核实结果', () => view.saved('reconcile', {
@@ -320,27 +320,27 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
       const ref = { id: issue.id, revision: card.revision }
       const view = panel(ticket(issue))
       if (item.revision !== undefined && item.revision !== card.revision) {
-        view.body.append(element('strong', 'rb-message', '卡片刚在其他窗口更新，下面展示的是最新记录。'))
+        view.body.append(element('strong', 'fx-repair-message', '卡片刚在其他窗口更新，下面展示的是最新记录。'))
         initial = 'history'
       }
-      dialog.classList.add('rb-inspector')
+      dialog.classList.add('fx-repair-inspector')
       const sheet = inspector(view, { issue, card, version, archived }, initial, agent.mount, project(), (form, value) =>
         history(form, value, event => view.run(() => view.saved('disableHandling', {
           card: ref, batch: event.batch, at: event.at, checked: true,
         }, '已停止引用，保留本单处置历史'))))
       const info = sheet.info
-      if (item.agent?.open) info.append(element('strong', 'rb-message', 'Agent 仍在执行，请先核对会话进度。移卡只会更新本地阶段。'))
+      if (item.agent?.open) info.append(element('strong', 'fx-repair-message', 'Agent 仍在执行，请先核对会话进度。移卡只会更新本地阶段。'))
       info.append(tapdLink(project(), issue.id))
-      info.append(row(element('span', 'rb-badge', stages[card.stage][0]), element('span', '', 'TAPD · ' + issue.status)),
+      info.append(row(element('span', 'fx-repair-badge', stages[card.stage][0]), element('span', '', 'TAPD · ' + issue.status)),
         element('small', '', '处理人 · ' + (issue.assignee || '未指派') + '　更新于 ' + (issue.updated || '未知')))
       if (issue.transitions?.length) info.append(element('small', '', '当前可达状态 · ' + issue.transitions.map(item => item.to).join('、')))
       const materials = issueMaterials(issue.description)
-      if (materials.text) info.append(element('div', 'rb-note', materials.text))
-      if (mediaNotice) info.append(element('strong', 'rb-message', mediaNotice))
-      if (materials.summary) info.append(element('strong', 'rb-message', materials.summary + ' · 文件内容请在 TAPD 原单查看'))
+      if (materials.text) info.append(element('div', 'fx-repair-note', materials.text))
+      if (mediaNotice) info.append(element('strong', 'fx-repair-message', mediaNotice))
+      if (materials.summary) info.append(element('strong', 'fx-repair-message', materials.summary + ' · 文件内容请在 TAPD 原单查看'))
       if (card.commit) info.append(element('code', '', '关联提交 · ' + card.commit))
       if (card.preparation || card.hold) {
-        info.append(element('p', 'rb-message', '请在运行队列或待我处理核对本单，处理后再移卡。'))
+        info.append(element('p', 'fx-repair-message', '请在运行队列或待我处理核对本单，处理后再移卡。'))
       } else if (card.pending) {
         reconcile(view, issue, card, ref, version)
       } else if (handoff) {
@@ -348,14 +348,14 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
         const memo = element('textarea')
         memo.maxLength = 2000
         const check = checkbox('已在 TAPD 核实人工提测记录及实际版本')
-        info.append(element('strong', 'rb-message', '远端已到提测目标。登记只更新本机，不再次流转。'),
+        info.append(element('strong', 'fx-repair-message', '远端已到提测目标。登记只更新本机，不再次流转。'),
           field('人工提测版本', release), field('流转记录与核对依据', memo), check)
         view.action('登记人工提测', () => view.saved('manual', { card: ref, version, release: release.value,
           memo: memo.value, checked: check.firstChild.checked }, '已记录人工提测'))
       } else if (terminal) {
-        info.append(element('strong', 'rb-message', '远端已结束。在 TAPD 重新打开后同步即可恢复到活跃看板。'))
+        info.append(element('strong', 'fx-repair-message', '远端已结束。在 TAPD 重新打开后同步即可恢复到活跃看板。'))
       } else {
-        if (changes.length) info.append(section('需要重新送验', ...changes.map(text => element('span', 'rb-message', text))))
+        if (changes.length) info.append(section('需要重新送验', ...changes.map(text => element('span', 'fx-repair-message', text))))
         const options = archived ? ['restore'] : {
           pending: ['take', 'send'], attention: ['take', 'send'], repair: ['send', 'defer'], verification: changes.length ? ['resend', 'reject'] : ['verify', 'reject', 'resend'],
           verified: changes.length ? ['resend', 'reject'] : ['undo', 'reject', 'resend'], submitted: ['reject'],
@@ -363,7 +363,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
         if (!archived) options.push('archive')
         const move = choiceForMove(options, initial)
         if (initial && !['agent', 'plan', 'history'].includes(initial) && !options.includes(initial)) {
-          info.append(element('strong', 'rb-message', '原操作已不适用，请重新选择当前可用的操作。'))
+          info.append(element('strong', 'fx-repair-message', '原操作已不适用，请重新选择当前可用的操作。'))
         }
         const branchCommit = item.integration?.commit === item.review?.commit ? item.integration?.branchCommit : ''
         const commit = input(item.review?.integrated || branchCommit || item.review?.commit || card.commit || '', 160)
@@ -408,10 +408,10 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
         const state = item.problem || (item.status + ' → ' + item.destination.to + ' · ' + item.destination.id)
         info.append(section(ticket(item) + (shown.has(item.id) ? '' : ' · 筛选中隐藏'),
           tapdLink(project(), item.id), element('small', '', [item.assignee, item.commit].filter(Boolean).join(' · ')),
-          element('span', item.problem ? 'rb-message' : 'rb-ok', state)))
+          element('span', item.problem ? 'fx-repair-message' : 'fx-repair-ok', state)))
       }
       if (!ready) return
-      info.append(element('strong', 'rb-message', '本次只流转 TAPD 状态。版本号仅存本机，项目有必填字段时请在 TAPD 补齐。'))
+      info.append(element('strong', 'fx-repair-message', '本次只流转 TAPD 状态。版本号仅存本机，项目有必填字段时请在 TAPD 补齐。'))
       const release = input('', 120)
       const confirm = checkbox('已确认以上可提测工单的修复均已进入本次版本，同意更新 TAPD 状态')
       info.append(field('本次提测版本（仅本地记录）', release), confirm, element('small', '', '清单 5 分钟内有效。请保持页面打开直到结果返回。'))
@@ -441,7 +441,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
           clearSelection()
         } catch (error) {
           const failed = panel('请核对本次提测')
-          failed.body.append(element('div', 'rb-error', error.message),
+          failed.body.append(element('div', 'fx-repair-error', error.message),
             element('span', '', '请核对提测记录和待核实工单。再次操作需要重新预览。'))
           failed.action('查看提测记录', batches)
         } finally {
@@ -470,7 +470,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
       }).filter(Boolean).join(' · ')))
     for (const item of batch.rows) {
       const line = section(ticket(item), element('strong', '', names[item.state]),
-        element('span', item.problem ? 'rb-message' : 'rb-ok', item.problem || item.status || ''))
+        element('span', item.problem ? 'fx-repair-message' : 'fx-repair-ok', item.problem || item.status || ''))
       line.append(tapdLink(project(), item.id))
       if (item.state === 'unknown') line.append(button('核实结果', () => detail(item)))
       else if (['failed', 'skipped', 'interrupted'].includes(item.state)) line.append(button('查看工单', () => detail(item)))
@@ -494,7 +494,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
   async function batches() {
     const { body, run } = panel('提测记录')
     const search = input('', 120)
-    const list = element('div', 'rb-form')
+    const list = element('div', 'fx-repair-form')
     body.append(field('按本机版本搜索', search), list)
     await run(async () => {
       const { items } = await request('batches')
@@ -571,7 +571,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
         if (state !== 'pass') line.append(element('small', '', '关闭检查后可在运行队列点击「同步 TAPD」，同步完成后再检查。'))
         break
       case '附件登录': {
-        const steps = element('details', 'rb-advanced')
+        const steps = element('details', 'fx-repair-advanced')
         steps.append(element('summary', '', '如何切换登录方式'), element('small', '',
           '在 Apps 的「已连接」中找到 TAPD，打开连接管理，选择 API 登录。返回看板后点击「重新连接」。仅手选本地材料时可以继续扫码登录。'))
         line.append(steps)
@@ -579,7 +579,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
       }
     }
     if (links.childElementCount) {
-      links.classList.add('rb-jump')
+      links.classList.add('fx-repair-jump')
       line.firstChild.append(links)
     }
   }
@@ -587,7 +587,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
   return { panel, detail, settings, preview, batches, dispose: cleanup,
     async preflight(board) {
       const view = panel('运行前检查')
-      view.body.classList.add('rb-preflight')
+      view.body.classList.add('fx-repair-preflight')
       const status = element('strong', '', '正在读取调度配置和本地目录…')
       view.body.append(status)
       let completed = false
@@ -597,7 +597,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
         status.textContent = blocked ? '有 ' + blocked + ' 项需要先处理' : '已检查项未发现阻塞'
         view.body.append(element('small', '', '本次只读快照，不同步、不预留、不启动任务。未检查项请在运行前另行核实。'))
         for (const { name, state, detail } of checks) {
-          const line = section(name, element('span', { pass: 'rb-ok', warn: 'rb-message', block: 'rb-error' }[state] || '',
+          const line = section(name, element('span', { pass: 'fx-repair-ok', warn: 'fx-repair-message', block: 'fx-repair-error' }[state] || '',
             ({ pass: '通过', warn: '注意', block: '阻塞', info: '说明' })[state] + ' · ' + detail))
           if (!demo) checkActions(view, line, name, state, board)
           view.body.append(line)
@@ -616,7 +616,7 @@ export function dialogs(dialog, request, reload, clearSelection, project, agent,
     checkRun: (item, kind) => checkRun(panel, item, project(), signal, kind),
     integrate: items => integrateApproved(panel, items, project(), request),
     review: (item, kind) => reviewForm(panel, request, item, kind, agent, project(), signal),
-    compare: item => { comparePatches(panel, request, item); dialog.classList.add('rb-inspector') },
+    compare: item => { comparePatches(panel, request, item); dialog.classList.add('fx-repair-inspector') },
     dispatch: items => dispatch(panel, request, project(), items, signal, agent),
   }
 }
