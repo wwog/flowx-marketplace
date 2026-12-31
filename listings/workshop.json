@@ -1,1 +1,1 @@
-{"name":"workshop","title":"workshop","version":"1.9.0-alpha.32","description":"把需求文档、Figma 设计稿和研发任务串成工作流。支持 Docmost、UI Spec 生成、Codex 会话、运行监控和断点续跑。","dir":"workshop","image":"workshop/icon.svg","types":["工作流节点","开发工具","设计协作"],"maintainers":[17339659],"owner":"Henrs"}
+{"name":"workshop","title":"workshop","version":"1.9.0-alpha.34","description":"把需求文档、Figma 设计稿和研发任务串成工作流。支持 Docmost、UI Spec 生成、Codex 会话、运行监控和断点续跑。","dir":"workshop","image":"workshop/icon.svg","types":["工作流节点","开发工具","设计协作"],"maintainers":[17339659],"owner":"Henrs"}
