@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import { bot, imageType, TelegramError } from './api.mjs'
+import { bot, imageType } from './api.mjs'
 import { dispatch } from './updates.mjs'
 
 const key = 'connection'
@@ -12,14 +12,26 @@ export function reset(storage) {
   for (const [id] of storage.entries('agent:')) storage.delete(id)
 }
 
-export function connect(ctx, grant, nodes) {
+export function connect(ctx, grant, nodes, health) {
   const { storage } = ctx
   const controller = new AbortController()
   const { signal } = controller
-  const api = bot(grant.accessToken)
+  let limitedUntil = 0
+  function limit(error) {
+    if (signal.aborted || !error?.retry) return
+    limitedUntil = Math.max(limitedUntil, Date.now() + error.retry)
+    health.deferNotices(limitedUntil)
+  }
+  const api = bot(grant.accessToken, error => {
+    if (signal.aborted) return
+    limit(error)
+    health.undelivered('发送消息', error)
+  })
+  // Notices never enter the Agent queue or the normal send failure handler.
+  const notifications = bot(grant.accessToken, limit)
   const saved = storage.get(key) ?? { binding: randomUUID(), groups: [] }
   const { binding } = saved
-  let ticket, attached, warning = '', agentError = '', processing = false
+  let ticket, attached, backoff, stalled, warning = '', agentError = '', processing = false
   function check() {
     signal.throwIfAborted()
     if (!ctx.apps.isCurrent('telegram', grant) || !ctx.nodes.entry('telegram.send')) {
@@ -58,11 +70,13 @@ export function connect(ctx, grant, nodes) {
     if (processing || !attached) return
     processing = true
     const channel = attached
+    let head
     try {
       while (!signal.aborted) {
         const item = storage.entries('agent:')[0]
         if (!item) break
         const [id, msg] = item
+        head = id
         check()
         if (msg.chat === saved.chat && !channel.received(msg.id)) {
           await channel.receive({
@@ -74,12 +88,20 @@ export function connect(ctx, grant, nodes) {
           }, { queued: true })
         }
         if (!signal.aborted) storage.delete(id)
+        stalled = undefined
         agentError = ''
       }
-    } catch {
+    } catch (error) {
       // Keep the head of the queue until Agent records its ID. Retry on the
       // next poll, incoming message or setup, never in a tight loop.
-      if (!signal.aborted) agentError = '私聊消息等待处理，请检查 Codex 和项目权限。'
+      if (!signal.aborted) {
+        agentError = '私聊消息等待处理，请检查 Codex 和项目权限。'
+        if (head && stalled !== head) {
+          stalled = head
+          health.record('投递给智能体', error)
+          void health.notice('Flowx 暂时无法把消息交给智能体。消息已排队，请检查智能体和项目权限，无需重复发送。')
+        }
+      }
     } finally {
       processing = false
     }
@@ -174,17 +196,28 @@ export function connect(ctx, grant, nodes) {
     } else if (!['status', 'setup'].includes(action)) return { error: '设置已变化，请刷新后重试。' }
     const link = ticket && ticket.expires > Date.now() && !saved.owner
       ? 'https://t.me/' + grant.label.slice(1) + '?start=' + ticket.code : ''
-    return { ...saved, link, warning: warning || agentError, connected: !!attached }
+    // A workflow targets the private route. Navigation opens the shared chat.
+    return { ...saved, route: saved.chat, chat: attached?.chat, link,
+      warning: health.warning || warning || agentError, connected: !!attached }
   }
 
-  const live = { binding, signal, api, saved, authorize, target, agentMessage, record, check, settings,
+  const live = { binding, signal, api, saved, authorize, target, agentMessage, record, check, settings, limit,
+    verified(label) {
+      grant.label = label
+      if (Date.now() >= limitedUntil) backoff?.abort()
+    },
     agentChat: () => attached && { project: saved.project, chat: saved.chat },
     stop: () => controller.abort() }
   ensureChat()
+  health.start(signal, text => {
+    if (!saved.owner) return
+    return notifications.sendText(target(), text, signal)
+  })
 
   async function monitor() {
     let failures = 0
     while (!signal.aborted) {
+      let stage = '收取消息'
       try {
         check()
         if (agentError && attached) void drain()
@@ -195,6 +228,8 @@ export function connect(ctx, grant, nodes) {
           allowed_updates: ['message', 'callback_query'] }, signal)
         const receivedAt = performance.timeOrigin + performance.now()
         check()
+        if (!Array.isArray(updates)) throw new Error()
+        stage = '处理消息'
         let next = offset
         warning = ''
         for (const update of updates) {
@@ -208,12 +243,17 @@ export function connect(ctx, grant, nodes) {
           storage.delete('delivery')
         }
         failures = 0
+        health.polled()
         if (!updates.length) await delay(250, undefined, { signal })
       } catch (error) {
         if (signal.aborted) break
-        warning = error instanceof TelegramError ? error.message : '暂时无法接收 Telegram 消息，正在重试。'
-        const wait = Math.max(error.retry || 0, Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)))
-        await delay(wait, undefined, { signal })
+        limit(error)
+        const retryInMs = health.retryDelay(++failures, error?.retry)
+        const reason = health.record(stage, error, { attempt: failures, retryInMs })
+        health.outage(reason)
+        backoff = new AbortController()
+        await delay(retryInMs, undefined, { signal: AbortSignal.any([signal, backoff.signal]) }).catch(() => {})
+        backoff = undefined
       }
     }
   }

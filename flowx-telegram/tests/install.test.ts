@@ -16,11 +16,12 @@ test('default marketplace previews and installs the standalone folder, and activ
   // Install the working tree even before the marketplace publishes its generated index.
   const repo = makeTempDir('telegram-market-')
   const source = join(import.meta.dirname, '..')
-  const listing = readFileSync(join(source, '..', 'listings', name + '.json'), 'utf8')
   const manifest = JSON.parse(readFileSync(join(source, 'plugin.json'), 'utf8'))
-  assert.equal(JSON.parse(listing).version, manifest.version)
+  // The published listing can lag local source until the index workflow runs.
+  const listing = { ...manifest.marketplace, name, dir: name, version: manifest.version,
+    description: manifest.description, image: name + '/' + manifest.marketplace.image }
   cpSync(source, join(repo, name), { recursive: true })
-  writeFileSync(join(repo, 'index.jsonl'), listing)
+  writeFileSync(join(repo, 'index.jsonl'), JSON.stringify(listing) + '\n')
   const git = (...args: string[]) => execFileSync('git', args, { cwd: repo })
   git('init', '-q', '-b', 'main')
   git('add', name, 'index.jsonl')

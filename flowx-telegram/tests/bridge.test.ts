@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { join } from 'node:path'
 import { makeTempDir, sleep, writeGraph, writeSteps } from '../../../flowx/tests/helpers.ts'
-import { BASE_ENABLED, startExampleHost } from '../../../flowx/tests/host-helpers.ts'
+import { BASE_ENABLED, type TestHost } from '../../../flowx/tests/host-helpers.ts'
+import { loadHostConfig, startHost } from '../../../flowx/packages/host/src/index.ts'
 
 const token = '123456:secret-test-token'
 const post = { method: 'POST', headers: { 'x-flowx-apps': '1' } }
@@ -44,6 +45,8 @@ async function fixture(t: TestContext, multiple = false) {
   const decisions: string[] = []
   const reviews: string[] = []
   let blocked = false, network = false, counter = 0, number = 0
+  const bot = { is_bot: true, id: 123456, username: 'flowx_bot' }
+  const checks: Array<Response | Promise<Response> | Error> = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url.startsWith('http://127.0.0.1:')) return original(url, init)
     assert.equal(init.redirect, 'error')
@@ -54,20 +57,36 @@ async function fixture(t: TestContext, multiple = false) {
     if (method === 'getUpdates') return new Promise((resolve, reject) => {
       const signal = init.signal!
       signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-      polls.push({ signal, offset: input.offset, answer: (result: object[]) => resolve(Response.json({ ok: true, result })) })
+      polls.push({ signal, offset: input.offset, fail: (error: Error | Response) => error instanceof Error ? reject(error) : resolve(error),
+        answer: (result: object[]) => resolve(Response.json({ ok: true, result })) })
     })
     calls.push({ method, input })
     if (network) throw new Error(url)
-    const result = method === 'getMe' ? { is_bot: true, id: 123456, username: 'flowx_bot' }
+    if (method === 'getMe' && checks.length) {
+      const result = checks.shift()
+      if (result instanceof Error) throw result
+      return result
+    }
+    const result = method === 'getMe' ? bot
       : method === 'getWebhookInfo' ? { url: blocked ? 'https://example.test' : '' }
       : method === 'getFile' ? { file_path: 'photos/1.png' } : { message_id: ++number }
     return Response.json({ ok: true, result })
   })
   let provider: { dispose(): void }
-  async function start(dataDir?: string) {
-    const h = await startExampleHost({ dataDir, workflowDir: dir,
-      externalPluginDirs: [join(import.meta.dirname, '..')],
-      enabledPlugins: [...BASE_ENABLED, 'flowx-apps', 'flowx-agent', 'flowx-telegram'] })
+  // Reopen the same project as well as the same data directory on restart.
+  const config = {
+    ...loadHostConfig('flowx.config.json'), configDir: dir, dataDir: makeTempDir(), workflowsDir: dir,
+    listen: { host: '127.0.0.1', port: 0 }, pluginConfigs: { 'flowx-apps': { useBundledClients: false } },
+    externalPluginDirs: [join(import.meta.dirname, '..')],
+    enabledPlugins: [...BASE_ENABLED, 'flowx-apps', 'flowx-agent', 'flowx-telegram'],
+  }
+  async function start() {
+    const host = await startHost(config)
+    const url: TestHost['url'] = (path, init = {}) => fetch(host.url + path, {
+      method: init.method, headers: { 'content-type': 'application/json', ...init.headers },
+      body: JSON.stringify(init.body),
+    })
+    const h = { host, url }
     provider = h.host.ctx.plugin({ name: 'test-provider', inject: ['agents'], apply(ctx) {
       ctx.agents.register({ id: 'codex', name: 'test', defaultChatMode: 'auto',
         modes: [{ id: 'ask', name: '由我批准', policy: 'ask' }, { id: 'auto', name: '帮我批准', policy: 'auto' }],
@@ -138,7 +157,7 @@ async function fixture(t: TestContext, multiple = false) {
   async function startApproval() {
     const { definitions, workflows } = h.host.ctx
     definitions.saveGraph({ id: 'review', title: '早报', nodes: [{ id: 'step', type: 'agent.call',
-      config: { mode: 'ask', text: '审批测试', approvalChat: (await status()).chat } }], edges: [] })
+      config: { mode: 'ask', text: '审批测试', approvalChat: (await status()).route } }], edges: [] })
     const before = texts().length
     const { runId } = await workflows.start('review')
     await until(() => texts().length > before)
@@ -154,10 +173,12 @@ async function fixture(t: TestContext, multiple = false) {
     definitions.setTriggersEnabled('other', true)
   }
   return { get h() { return h }, calls, prompts, polls, bind, update, run, request, status, settings, transcript,
-    decisions, reviews, texts, startApproval, trigger,
+    decisions, reviews, texts, startApproval, trigger, bot, checks,
+    diagnostics: async () => (await h.url(root + 'diagnostics')).json(),
+    app: async () => (await (await h.url('/api/apps')).json()).find((a: any) => a.id === 'telegram'),
     disableProvider() { provider.dispose() },
     hook(value: boolean) { blocked = value }, network(value: boolean) { network = value },
-    async restart() { await h.host.stop(); h = await start(h.dataDir) } }
+    async restart() { await h.host.stop(); h = await start() } }
 }
 
 test('Apps, private pairing, group authorization, redaction and lifecycle', async t => {
@@ -198,7 +219,7 @@ test('Apps, private pairing, group authorization, redaction and lifecycle', asyn
   assert.ok(!JSON.stringify(await f.h.host.ctx.workflows.getEvents(failure.runId)).includes(token))
   const poll = f.polls.at(-1)
   assert.ok((await f.request('probe')).error)
-  assert.ok(poll.signal.aborted)
+  assert.ok(!poll.signal.aborted)
   f.network(false)
   assert.ok((await f.request('probe')).ok)
   assert.equal((await f.status()).owner, '91')
@@ -230,8 +251,10 @@ test('regenerating private links invalidates the old one and auto-binds only the
   assert.equal((await f.settings('setup')).chat, data.chat)
   assert.ok((await f.settings('agent', { project: '' })).error)
   const enabled = await f.status()
-  await f.h.url('/api/agent/turns', { method: 'POST', headers: { 'x-flowx-agent': '1' },
-    body: { chat: enabled.chat, project: enabled.project, provider: 'codex', text: 'direct', direct: true } })
+  const [owner] = f.h.host.ctx.agents.boundChannels(enabled.route)
+  assert.ok(owner.current)
+  assert.equal(owner.name, 'Telegram')
+  await owner.send('direct', owner.signal)
   await until(() => f.calls.at(-1)?.input.text === 'direct')
   assert.equal(f.calls.at(-1)?.input.chat_id, '91')
   assert.equal(f.prompts.length, 0)
@@ -383,10 +406,10 @@ test('a catch-all Telegram workflow can approve its own Agent step after reconne
   const f = await fixture(t)
   await f.bind()
   const { definitions, workflows } = f.h.host.ctx
-  const { chat } = await f.status()
+  const { chat, route } = await f.status()
   definitions.saveGraph({ id: 'bot', nodes: [
     { id: 'tg', type: 'trigger.telegram', config: {} },
-    { id: 'step', type: 'agent.call', config: { text: '{{input.text}}', approvalChat: chat } },
+    { id: 'step', type: 'agent.call', config: { text: '{{input.text}}', approvalChat: route } },
   ], edges: [{ id: 'link', from: 'tg', to: 'step' }] })
   definitions.setTriggersEnabled('bot', true)
   await f.update(message('审批测试'))
@@ -399,13 +422,11 @@ test('a catch-all Telegram workflow can approve its own Agent step after reconne
   f.network(false)
   assert.ok((await f.request('probe')).ok)
   await until(() => f.texts().length === 2)
-  assert.equal(f.texts()[1], f.texts()[0])
+  assert.match(f.texts()[1], /自动重连/)
   assert.equal((await f.status()).chat, chat)
   assert.equal(definitions.triggersEnabled('bot'), true)
+  // The first approval is still live. A reconnect must never send a second prompt.
   await f.update(reply('允许此次', 1))
-  assert.match(f.texts()[2], /没有可匹配/)
-  assert.equal((await workflows.get(run.runId))!.status, 'running')
-  await f.update(reply('允许此次', 2))
   await until(async () => (await workflows.get(run.runId))!.status === 'completed')
   assert.deepEqual(f.decisions, ['once'])
   assert.equal((await runs()).length, 1)
@@ -450,12 +471,13 @@ test('a pinned Telegram trigger retry cannot be reinterpreted as a newer approva
   const original = message('允许此次')
   await f.update(original, 90)
   assert.equal(f.polls.at(-1).offset, offset)
+  assert.match(f.texts()[0], /自动重连/)
   const runId = await f.startApproval()
   await f.update(original, 90)
   assert.equal((await workflows.list({ definitionId: 'other' })).length, 1)
   assert.equal((await workflows.get(runId))!.status, 'running')
   assert.deepEqual(f.decisions, [])
-  await f.update(reply('允许此次对话'), 91)
+  await f.update(reply('允许此次对话', 2), 91)
   await until(() => f.decisions.length === 1)
   assert.deepEqual(f.decisions, ['session'])
   await workflows.waitForIdle()
@@ -519,7 +541,9 @@ test('Codex channel stays private and persists, waits and triggers take preceden
   assert.ok(data.connected, JSON.stringify(data))
   await f.update(message('private picture', 91, 91, { photo: [{ file_id: 'id' }] }))
   await until(() => f.calls.at(-1).input.text === 'reply private picture')
-  assert.equal(f.prompts[0].channel.space, 'telegram')
+  assert.equal(f.prompts[0].channel.chat, data.chat)
+  assert.equal(f.prompts[0].channel.project, data.project)
+  assert.ok(f.prompts[0].channel.memoryScope)
   assert.equal(f.prompts[0].mode, 'auto')
   assert.equal(f.prompts[0].images.length, 1)
   const mode = await f.h.url('/api/agent/chats/' + data.chat + '/mode', { method: 'POST',
@@ -589,4 +613,142 @@ test('a group accepts only its owner and an old wait cannot move to a replacemen
   assert.equal((await workflows.get(old.runId))!.status, 'waiting')
   assert.equal((await workflows.get(current.runId))!.status, 'completed')
   await workflows.cancel(old.runId)
+})
+
+function rejected(code: number, seconds = 0) {
+  return Response.json({ ok: false, error_code: code, description: 'private-body', parameters: { retry_after: seconds } },
+    { status: code })
+}
+
+test('poll and manual failures keep one approval, cursor, wait and queue live and alert only the owner once', async t => {
+  const f = await fixture(t)
+  await f.bind()
+  const state = await f.status()
+  const epoch = f.h.host.ctx.apps.bindingEpoch('telegram')
+  const wait = await f.run('wait', {}, 'waiting')
+  await f.update(message('审批测试'))
+  await until(() => f.texts().length === 1)
+  const id = (await f.transcript()).requests[0].id
+  await f.update(message('排队'))
+  const cursor = f.polls.at(-1).offset
+  for (const [i, e] of [new TypeError('private-url', { cause: { code: 'ENOTFOUND' } }), rejected(503), rejected(401)].entries()) {
+    const poll = f.polls.at(-1)
+    poll.fail(e)
+    await until(async () => (await f.diagnostics()).failures.length === i + 1)
+    assert.equal((await f.diagnostics()).failures[0].retryInMs, 1000 * 2 ** i)
+    if (i === 2) assert.ok((await f.request('probe')).ok)
+    await until(() => f.polls.at(-1) !== poll)
+    assert.equal(f.polls.at(-1).offset, cursor)
+  }
+  const last = f.polls.at(-1)
+  f.checks.push(new Error('private-token'))
+  assert.equal((await f.request('probe')).error.code, 'VERIFY_RETRYING')
+  assert.equal(last.signal.aborted, false)
+  assert.equal((await f.app()).status, 'connected')
+  assert.equal(f.h.host.ctx.apps.bindingEpoch('telegram'), epoch)
+  assert.equal((await f.status()).binding, state.binding)
+  assert.equal((await f.transcript()).requests[0].id, id)
+  assert.equal((await f.transcript()).turns[0].status, 'running')
+  assert.equal(f.texts().length, 2)
+  assert.match(f.texts()[1], /ENOTFOUND.*自动重连/)
+  assert.equal(f.calls.filter(c => c.method === 'sendMessage')[1].input.chat_id, state.owner)
+  const diagnostics = await f.diagnostics()
+  assert.ok(diagnostics.retrying)
+  assert.equal(diagnostics.failures.length, 4)
+  assert.doesNotMatch(JSON.stringify(diagnostics), /private-|secret-test-token|api.telegram.org/)
+  await f.update(message('ok'))
+  await f.update(reply('允许此次', 1))
+  await until(() => f.texts().includes('reply 排队'))
+  assert.deepEqual(f.decisions, ['once'])
+  assert.deepEqual(f.prompts.map(p => p.text), ['审批测试', '排队'])
+  assert.equal((await f.h.host.ctx.workflows.get(wait.runId))!.status, 'completed')
+  assert.equal((await f.diagnostics()).retrying, false)
+  assert.equal((await f.status()).warning, '')
+})
+
+test('probe pins bot identity, refreshes a renamed label and rechecks authentication before disabling a route', async t => {
+  const f = await fixture(t)
+  await f.bind()
+  await f.update(message('/flowx', 91, -98))
+  await f.settings('allow', { group: '-98' })
+  const state = await f.status()
+  const original = f.polls.at(-1)
+  f.bot.username = 'new_bot'
+  f.checks.push(rejected(401))
+  assert.ok((await f.request('probe')).ok)
+  assert.equal((await f.app()).label, '@new_bot')
+  assert.deepEqual(await f.status(), state)
+  assert.equal(f.polls.at(-1), original)
+  assert.ok(!original.signal.aborted)
+  f.checks.push(new Response('private-proxy-error', { status: 401 }))
+  assert.equal((await f.request('probe')).error.code, 'VERIFY_RETRYING')
+  assert.ok(!original.signal.aborted)
+  assert.doesNotMatch(JSON.stringify(await f.diagnostics()), /private-proxy-error/)
+  f.checks.push(rejected(401), new Error('private-network'))
+  assert.equal((await f.request('probe')).error.code, 'VERIFY_RETRYING')
+  assert.equal((await f.status()).route, state.route)
+  assert.ok(!original.signal.aborted)
+  f.checks.push(rejected(401), rejected(401))
+  assert.ok((await f.request('probe')).error)
+  assert.equal((await f.app()).status, 'unverified')
+  assert.ok(original.signal.aborted)
+  f.bot.id++
+  assert.ok((await f.request('probe')).error)
+  assert.equal((await f.app()).status, 'unverified')
+  f.bot.id--
+  assert.ok((await f.request('probe')).ok)
+  assert.equal((await f.status()).binding, state.binding)
+  assert.equal((await f.status()).route, state.route)
+  assert.equal(f.polls.at(-1).offset, original.offset)
+  await f.update(message('/flowx@new_bot', 91, -99))
+  assert.equal((await f.status()).candidate.id, '-99')
+})
+
+test('missed replies produce one private reminder after restart and never leak across rebinding', async t => {
+  const f = await fixture(t)
+  await f.bind()
+  f.network(true)
+  await f.update(message('private-question'))
+  await until(async () => !!(await f.transcript()).turns[0]?.error)
+  assert.equal((await f.diagnostics()).failures[0].stage, '发送消息')
+  f.network(false)
+  await f.restart()
+  await until(() => !f.polls.at(-1).signal.aborted)
+  await f.update(message('ignored', 42))
+  await f.update(message('ignored', 42))
+  assert.equal(f.texts().length, 2)
+  assert.match(f.texts()[1], /恢复收信.*未确认送达/)
+  assert.doesNotMatch(f.texts()[1] + JSON.stringify(await f.diagnostics()), /private-|secret-test-token/)
+  f.network(true)
+  await f.request('probe')
+  await until(async () => (await f.diagnostics()).failures[0]?.stage === '发送故障通知')
+  f.network(false)
+  await f.bind()
+  await f.update(message('new'))
+  await until(() => f.texts().at(-1) === 'reply new')
+  assert.equal(f.texts().filter(s => s.includes('未确认送达')).length, 1)
+  assert.deepEqual((await f.diagnostics()).failures, [])
+})
+
+test('late checks and a rate-limited poll cannot restart a disconnected session or notify its replacement', async t => {
+  const f = await fixture(t)
+  await f.bind()
+  const held = Promise.withResolvers<Response>()
+  f.checks.push(held.promise)
+  const calls = f.calls.length
+  const checking = f.request('probe')
+  await until(() => f.calls.length > calls)
+  const last = f.polls.at(-1)
+  last.fail(rejected(429, 45))
+  await until(async () => (await f.diagnostics()).retrying)
+  assert.equal((await f.diagnostics()).failures.find((r: any) => r.stage === '收取消息').retryInMs, 45000)
+  assert.ok((await f.request('probe')).ok)
+  assert.equal(f.polls.at(-1), last)
+  await f.request('disconnect')
+  const count = f.polls.length
+  held.resolve(rejected(503))
+  assert.ok((await checking).error)
+  assert.deepEqual((await f.diagnostics()).failures, [])
+  assert.equal(f.polls.length, count)
+  assert.deepEqual(f.texts(), [])
 })
